@@ -1,7 +1,8 @@
 import { roleName } from '@shared/domain'
 import { href } from '@/core/router'
 import { useBooks, type SyncState } from '@/core/store/context'
-import { cls, Icon, Sheet, useSheetItem, type SheetComponent } from '@/ui'
+import { cls, Icon, Sheet, useSheetItem, useSheets, type SheetComponent } from '@/ui'
+import { AccountSheet } from '@/features/settings/sheets/AccountSheet'
 import { LangSwitch } from '@/components/LangSwitch'
 import { Shortcuts } from '@/features/dashboard/Shortcuts'
 import { useAccess } from './useAccess'
@@ -29,14 +30,15 @@ const SYNC_TEXT: Record<SyncState, string> = { saved: 'All changes saved', savin
 export function Account() {
   const { db, sync, signOut, session } = useBooks()
   const { user } = useAccess()
+  const sheets = useSheets()
   return (
     <>
     <div className="lang-row"><LangSwitch dark /></div>
     <div className="account">
-      <div>
+      <button type="button" className="account-me" onClick={() => sheets.open(AccountSheet, {})} title="My account: details, password, devices">
         <b>{user?.name}</b>
         <span>{roleName(db, user?.roleId)} · <span className={cls('sync', sync)} role="status">{SYNC_TEXT[sync]}</span></span>
-      </div>
+      </button>
       <button type="button" className="signout" onClick={signOut}>{session.viaPlatform ? 'All companies' : 'Sign out'}</button>
     </div>
     </>

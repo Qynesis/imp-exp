@@ -37,7 +37,8 @@ Each NestJS module matches a screen group in `shared/domain/permissions.ts`:
 | `CustomFieldsModule` | settings | `FieldDef` | addField, removeField |
 | `CatalogModule` | products, raw-materials | `Category`, `Product`, `RecipeLine`, `ProductSupplier`, `StockAdjustment`, `Production`, `StockMove` | saveProduct, archiveProduct, adjustStock, produce |
 | `FactoryModule` | factory-orders | `Factory`, `FactoryEstimate`, `FactoryOrder` (+ receipts, bills, payments, amendments, settlements, materials) | saveEstimate, setEstimateStatus, newFactoryOrder, amendOrder, receiveShipment, factoryBill, payFactory, settleFactoryMaterial |
-| `PurchasingModule` | suppliers | `Supplier`, `Purchase`, `SupplierPayment` | addSupplier, newPurchase, paySupplier |
+| `PurchasingModule` | suppliers | `Supplier`, `Purchase`, `SupplierPayment` | addSupplier, newPurchase, cancelPurchase, paySupplier |
+| `WarehouseModule` | warehouse | `WarehouseSite`, `StockTransfer` | saveWarehouse (code: admin), transferStock, cancelTransfer, **confirmPurchase** (receiver only: admin or warehouse edit) |
 | `TradeModule` | imports, customs | `Shipment`, `ShipmentCost`, `ShipmentStep`, `CustomsInfo` | newImport, addImportCost, markImportStep, saveCustoms, toggleCustomsDoc, markCustomsStage |
 | `SalesModule` | sell, dealers | `Dealer`, `SalesQuote`, `Invoice`, `InvoiceLine`, `Collection` | saveDealer, saveQuote, setQuoteStatus, saveInvoice, collect |
 | `DeliveryModule` | deliveries | `Delivery`, `DeliveryLine`, `SalesReturn`, `ReturnLine` | recordDelivery, closeRemainder, undoDelivery, recordReturn, sample load/remove |
@@ -46,8 +47,8 @@ Each NestJS module matches a screen group in `shared/domain/permissions.ts`:
 | `MessagingModule` | messages | `MessageLog`, `IntegrationSecret` | messaging/* routes, logMessage, saveMessaging |
 | `MoneyModule` | cashbook | `Expense`, `Advance` | addExpense, addAdvance |
 | `PeopleModule` | employees | `Employee`, `PayrollRun`, `PayrollLine` | saveEmployee, payPayroll, setSalesTargets |
-| `ReportsModule` | reports, sales-analytics, dashboard | (read-only SQL views) | P&L, sales series, receivables, payables |
-| `PlatformModule` | (platform owner) | `AuditLog` | list companies, open books, reset password |
+| `ReportsModule` | reports, sales-analytics, insights, dashboard | (read-only SQL views) | P&L, sales series, receivables, payables; Business insights (forecast, drivers, products, dealers, cash, to-do list) as read-only queries over the same functions in `shared/domain/calc` |
+| `PlatformModule` | (platform owner) | `AuditLog`, `EnterpriseEnquiry` | list companies, open books, reset password, Enterprise enquiries (`POST /api/enquiry`, list, set status) |
 | `BooksModule` | (all) | — | Phase 1 `GET/PUT /api/books`; Phase 2 builds books from the tables |
 | `CommandsModule` | (all) | — | `POST /api/commands/:name`, which sends each command to its module's service |
 
@@ -149,7 +150,7 @@ exin-api/
 | Concern | Choice | Why |
 |---|---|---|
 | Validation | `class-validator` DTOs + global `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` | Rejects unknown fields; typed input |
-| Errors | `DomainError(status, message)`, mapped by a filter to `{ error: string }` | The frontend already shows `error` |
+| Errors | `DomainError(status, message)`, mapped by a filter to `{ error, code, requestId, retryable }` (+ `field`/`issues`, `fields`, `constraint`) | The frontend shows `error`, checks `code`, and repeats a request only when `retryable` (see `docs/frontend/api-integration.md` §6) |
 | Logging | `nestjs-pino`, JSON, with request id and tenant id; never log bodies of auth or secrets routes | Searchable logs |
 | Config | `@nestjs/config` with a zod schema; the app refuses to start on bad env | Fails early |
 | Time | Store `date` (business day, `DATE`) and `createdAt` (`timestamptz`). Business days use `Asia/Dhaka` | Matches `Dated { date, ts }` |

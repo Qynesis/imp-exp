@@ -6,6 +6,7 @@ import { Hidden } from '@/components/Hidden'
 import { PageHead } from '@/components/PageHead'
 import { go } from '@/core/router'
 import { accessGuard, useBooks } from '@/core/store/context'
+import { useMovedRecord } from '@/core/store/created'
 import { Button, Card, DataTable, Icon, Pill, SearchBox, Segmented, Stat, useSheets } from '@/ui'
 import { DutyCalculator } from '@/features/shipments/DutyCalculator'
 import { ShipmentPage } from '@/features/shipments/ShipmentPage'
@@ -22,8 +23,18 @@ const TABS: Tab[] = ['overview', 'list', 'lc', 'calculator', 'partners']
 export default function TradePage({ params: [p] }: FeatureRouteProps) {
   const { db } = useBooks()
   const sheets = useSheets()
-  const shipment = p && !TABS.includes(p as Tab) ? byId(db.imports, p) : undefined
+  const asId = p && !TABS.includes(p as Tab) ? p : undefined
+  const pending = useMovedRecord('imports', asId, 'trade/')
+  const shipment = asId ? byId(db.imports, asId) : undefined
   if (shipment) return <ShipmentPage key={shipment.id} shipment={shipment} />
+  if (asId) {
+    return (
+      <>
+        <PageHead title={pending ? 'Saving the shipment…' : 'Shipment not found'} />
+        <Card><p className="card-body t-muted">{pending ? 'The shipment is being saved. It opens here as soon as the server confirms it.' : `There is no shipment ${asId}. It may have been deleted, or it was not saved.`} <button type="button" className="link" onClick={() => go('trade/list')}>All shipments</button></p></Card>
+      </>
+    )
+  }
   const tab: Tab = TABS.includes(p as Tab) ? (p as Tab) : 'overview'
   return (
     <>

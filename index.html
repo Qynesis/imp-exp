@@ -2,15 +2,50 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/media/favicon-starbangla.png" />
+    <link rel="apple-touch-icon" href="/media/starbangla-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#142421" />
     <meta name="description" content="Qyndms by Qynesis: distribution and trade management for importers, manufacturers and distributors." />
-    <title>Qyndms</title>
+    <title>Star Bangla Trading</title>
+    <!-- the loading logo: fetched with the page, before any script, so it shows at once -->
+    <link rel="preload" as="image" type="image/webp" href="/media/starbangla-logo.webp" fetchpriority="high" />
+    <!--
+      Brand loader (also used by <BrandLoader> in src/ui/BrandLoader.tsx – one stylesheet for both).
+      Lives here, not in the CSS bundle, so the boot screen is styled before any CSS or JS downloads.
+      Only transform and opacity animate (GPU, no layout or paint per frame). It appears after
+      180 ms, so quick loads never flash it, and it stands still for people who ask for less motion.
+    -->
+    <style>
+      html, body { margin: 0; background: var(--bg, #f3f3ef); }
+      .bl-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px; background: var(--bg, #f3f3ef); color: var(--muted, #5b655f); font: 500 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; text-align: center; }
+      .bl { --bl-w: 172px; --bl-period: 2.4s; display: grid; justify-items: center; gap: 16px; opacity: 0; animation: bl-in 0.4s cubic-bezier(0.32, 0.72, 0, 1) 180ms forwards; }
+      .bl.bl-now { animation: none; opacity: 1; }
+      .bl.bl-sm { --bl-w: 96px; gap: 10px; }
+      .bl-mark { position: relative; width: var(--bl-w); aspect-ratio: 360 / 184; contain: layout paint; }
+      .bl-mark img, .bl-shine { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .bl-mark img { object-fit: contain; animation: bl-breathe var(--bl-period) ease-in-out var(--bl-phase, 0s) infinite; }
+      /* a band of light sweeps across the logo, cut to its shape by a mask of the same image */
+      .bl-shine { overflow: hidden; -webkit-mask: url(/media/starbangla-logo.webp) center / contain no-repeat; mask: url(/media/starbangla-logo.webp) center / contain no-repeat; animation: bl-breathe var(--bl-period) ease-in-out var(--bl-phase, 0s) infinite; }
+      .bl-shine::after { content: ''; position: absolute; inset: -20% auto -20% 0; width: 45%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.75), transparent); transform: translateX(-120%) skewX(-12deg); animation: bl-sweep var(--bl-period) cubic-bezier(0.45, 0, 0.2, 1) var(--bl-phase, 0s) infinite; will-change: transform; }
+      .bl-bar { position: relative; width: calc(var(--bl-w) * 0.7); height: 3px; border-radius: 3px; background: rgba(15, 115, 99, 0.14); overflow: hidden; }
+      .bl-bar::after { content: ''; position: absolute; inset: 0; width: 40%; border-radius: inherit; background: linear-gradient(90deg, #f39c25, #0f7363); animation: bl-bar 1.2s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+      .bl-text { margin: 0; }
+      .bl-text:empty { display: none; }
+      @keyframes bl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      @keyframes bl-breathe { 0%, 100% { transform: scale(0.965); opacity: 0.88; } 50% { transform: scale(1); opacity: 1; } }
+      @keyframes bl-sweep { 0%, 15% { transform: translateX(-120%) skewX(-12deg); } 65%, 100% { transform: translateX(260%) skewX(-12deg); } }
+      @keyframes bl-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) {
+        .bl, .bl-mark img, .bl-shine, .bl-shine::after, .bl-bar::after { animation: none; }
+        .bl { opacity: 1; }
+        .bl-shine, .bl-bar { display: none; }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- boot screen: React replaces it on its first render -->
+    <div id="root"><div class="bl-screen" role="status" aria-live="polite"><div class="bl"><div class="bl-mark"><img src="/media/starbangla-logo.webp" alt="Star Bangla Trading" width="360" height="184" decoding="async" fetchpriority="high" /><div class="bl-shine" aria-hidden="true"></div></div><div class="bl-bar" aria-hidden="true"></div><p class="bl-text">Loading…</p></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

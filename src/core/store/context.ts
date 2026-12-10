@@ -22,6 +22,18 @@ export interface StoreValue {
   act<K extends ActionName>(name: K, payload: ActionPayload<K>): string | null
   /** Send changes made so far to the server now; resolves with why it was refused, or null once saved (or queued while offline). */
   saveNow(): Promise<string | null>
+  /**
+   * The id a record made here has now – the server gives numbered records (FO-12, IMP-007, bills) their
+   * own number, which can differ from the one shown before it answered. Undefined when it is not in the books.
+   */
+  savedId?(collection: string, tempId: string): string | undefined
+  /**
+   * Refusals the app itself raised (a change that does not fit the books). A form takes a mark before
+   * it saves and asks afterwards, so a refusal is shown in the form even when the screen's code did not
+   * look at what act() returned.
+   */
+  refusalMark?(): number
+  refusedSince?(mark: number): string | null
   signIn(path: 'login', body: LoginRequest): Promise<void>
   signIn(path: 'signup', body: SignupRequest): Promise<void>
   signOut(): void

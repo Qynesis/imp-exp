@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { atSite, attendanceMonth, DAY_STATUS, dayOf, fmt, hoursOf, lateBy, postingOf, thisMonth, todayISO, type Employee } from '@shared/domain'
+import { errorMessage, isApiError } from '@/core/backend'
 import { useBooks } from '@/core/store/context'
 import { Button, Card, Icon, Pill, useToast } from '@/ui'
 
@@ -8,6 +9,11 @@ const whereAmI = () => new Promise<{ lat: number; lng: number } | null>((resolve
   if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
   navigator.geolocation.getCurrentPosition((p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), () => resolve(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 })
 })
+/** The server's message as it is; for no connection, say that nothing was saved. */
+const failText = (x: unknown, fallback: string) => {
+  if (isApiError(x) && (x.kind === 'network' || x.kind === 'timeout' || x.kind === 'unavailable')) return `${x.message || 'No connection.'} Nothing was saved.`
+  return errorMessage(x, fallback)
+}
 const distText = (m: number) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`)
 
 /** Today's check-in and check-out for the signed-in person, and their month so far. */
@@ -15,6 +21,8 @@ export function CheckInCard({ e }: { e: Employee }) {
   const { db, attend } = useBooks()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  // a refusal (left the staff list, not linked) or no connection stays on the card until the next try
+  const [err, setErr] = useState<{ text: string; retry: () => void } | null>(null)
   const [work, setWork] = useState('')
   const [output, setOutput] = useState('')
   const today = todayISO()
@@ -27,26 +35,29 @@ export function CheckInCard({ e }: { e: Employee }) {
 
   const checkIn = async () => {
     setBusy(true)
+    setErr(null)
     try {
       const pos = place?.lat != null ? await whereAmI() : null
       await attend({ op: 'in', lat: pos?.lat, lng: pos?.lng })
       const s = pos ? atSite(place, pos.lat, pos.lng) : null
       toast(s ? (s.ok ? 'Checked in at your workplace' : `Checked in · ${distText(s.distance)} from your workplace`) : 'Checked in')
     } catch (x) {
-      toast((x as Error).message)
+      setErr({ text: failText(x, 'You could not be checked in.'), retry: () => void checkIn() })
     } finally {
       setBusy(false)
     }
   }
   const checkOut = async () => {
     setBusy(true)
+    setErr(null)
     try {
       await attend({ op: 'out', work, output: Number(output) || undefined })
       toast('Checked out. Have a good evening!')
       setWork('')
       setOutput('')
     } catch (x) {
-      toast((x as Error).message)
+      // what was typed stays, so nothing has to be written again
+      setErr({ text: failText(x, 'You could not be checked out.'), retry: () => void checkOut() })
     } finally {
       setBusy(false)
     }
@@ -75,6 +86,11 @@ export function CheckInCard({ e }: { e: Employee }) {
           </div>
         )}
       </div>
+      {err && (
+        <div className="err checkin-err" role="alert">
+          {err.text} <button type="button" className="link" disabled={busy} onClick={err.retry}>Try again</button>
+        </div>
+      )}
       {month && (
         <div className="checkin-month">
           <span><b>{fmt(month.present)}</b> days present</span>

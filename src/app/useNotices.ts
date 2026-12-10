@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { notifications, type Notice } from '@shared/domain'
 import { useBooks } from '@/core/store/context'
+import { useMarkNoticesMutation, useNotificationsListQuery } from '@/core/backend/endpoints/notifications.api'
 import { useAccess } from './useAccess'
 
 /* ---------- what this person has read, kept in this browser ---------- */
@@ -50,21 +51,33 @@ export function useNotices() {
     return out
   }, [db, level, session.userId])
 
-  const unread = list.filter((n) => !state.read[n.id])
+  // the server's read state (per person, every device); this browser's copy until it arrives or if it can't be reached
+  const server = useNotificationsListQuery(undefined, { pollingInterval: 60_000 })
+  const [mark] = useMarkNoticesMutation()
+  const read = useMemo<ReadMap>(() => {
+    if (!server.data) return state.read
+    const out: ReadMap = {}
+    for (const n of server.data.items) if (n.read) out[n.id] = state.read[n.id] ?? 1
+    return out
+  }, [server.data, state.read])
+
+  const unread = list.filter((n) => !read[n.id])
   const markRead = useCallback((ids: string[]) => {
+    if (ids.length) void mark({ ids, read: true })
     const cur = load(key)
     for (const id of ids) cur.read[id] = Date.now()
     // forget old ids so the store does not grow forever
     const live = new Set(list.map((n) => n.id))
     for (const id of Object.keys(cur.read)) if (!live.has(id) && Date.now() - cur.read[id] > 30 * 86400000) delete cur.read[id]
     save(key, cur)
-  }, [key, list])
+  }, [key, list, mark])
   const markUnread = useCallback((id: string) => {
+    void mark({ ids: [id], read: false })
     const cur = load(key)
     delete cur.read[id]
     save(key, cur)
-  }, [key])
+  }, [key, mark])
   const setDesktop = useCallback((on: boolean) => save(key, { ...load(key), desktop: on }), [key])
-  return { list, unread, read: state.read, desktop: state.desktop, markRead, markUnread, setDesktop, key }
+  return { list, unread, read, desktop: state.desktop, markRead, markUnread, setDesktop, key }
 }
 

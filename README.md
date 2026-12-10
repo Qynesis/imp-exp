@@ -112,6 +112,87 @@ DATABASE_URL=postgres://... npm start                                     # or i
 Run it behind HTTPS (nginx, Caddy or similar). Back up `DATA_DIR` (or the database). Settings can go in
 a `.env` file next to `package.json`; see `.env.example`.
 
+## Deploy the frontend with Docker (Hostinger VPS)
+
+Docker Compose runs Nginx for the React app. Deploy the NestJS API (`exin-be`) and its database
+separately. The browser calls `/api/v1` on the app's own domain by default. Nginx forwards those
+requests to `API_UPSTREAM`, including the original path and query string. Set `API_UPSTREAM` to
+the API origin, without a trailing slash or `/api/v1`.
+
+### Configure the API connection
+
+For an API with a public HTTPS address, add this to the frontend's `.env` file.
+
+```dotenv
+API_UPSTREAM=https://api.example.com
+```
+
+If the API also runs in Docker on the VPS, create a shared network once with
+`docker network create exin-shared`. Attach the API service to that external network in its own
+Compose file, with `exin-be` as its service name or network alias. Keep any networks it already uses.
+Add these settings to the frontend's `.env` file. The frontend reaches the API on its container
+port, so the API can keep port 3000 off the public host interface.
+
+```dotenv
+EXIN_NETWORK=exin-shared
+EXIN_NETWORK_EXTERNAL=true
+API_UPSTREAM=http://exin-be:3000
+```
+
+### Start and check the deployment
+
+Point the VPS's HTTPS reverse proxy at `http://127.0.0.1:3000`. Use `HOST_PORT` to change the
+published port, and `HOST_BIND` if the proxy needs a different host interface. A proxy container
+on the same Docker network can forward to `http://frontend:80`. If `exin-be` shares the network,
+it can still listen on port 3000 inside its own container. Reserve the host port for the frontend.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 60
+docker compose ps
+curl --fail --show-error http://127.0.0.1:3000/health
+curl --fail --show-error http://127.0.0.1:3000/api/v1/health/ready
+docker compose logs --tail=100 frontend
+```
+
+`/health` checks the frontend container. The API readiness request checks that Nginx can reach the
+backend and that its dependencies are ready. If you set `FRONTEND_API_URL` to make the browser
+contact the API directly, enable CORS for the app's HTTPS origin on `exin-be`, check readiness
+at the API address, and rebuild the frontend when changing that URL.
+
+### Update and roll back
+
+After updating the checkout, build and deploy with a unique `FRONTEND_IMAGE_TAG` for each release.
+Keep the previous image locally.
+
+```sh
+FRONTEND_IMAGE_TAG=release-2 docker compose up -d --build --wait --wait-timeout 60
+```
+
+To roll back, use the previous tag with `--no-build`.
+
+```sh
+FRONTEND_IMAGE_TAG=release-1 docker compose up -d --no-build --wait --wait-timeout 60
+```
+
+Set `FRONTEND_IMAGE_TAG` in the frontend's `.env` to the active tag for subsequent Compose commands.
+If only `API_UPSTREAM` changes, apply it with `docker compose up -d --no-build --wait`.
+
+### Docker Desktop prompts for an old GPG key
+
+On Linux, Docker Desktop uses the host's `pass` store for registry credentials. Creating a new
+GPG key leaves existing Docker credentials encrypted with the old key. If you can unlock the old
+key, re-encrypt Docker's entries with your new key. Use the primary fingerprint from
+`gpg --list-secret-keys --fingerprint` in place of `NEW_GPG_FINGERPRINT`.
+
+```sh
+pass init --path=docker-credential-helpers NEW_GPG_FINGERPRINT
+```
+
+If you can't unlock the old key, archive the encrypted Docker entries before initializing a fresh
+Docker credential store and signing in to the registry again. Keep GPG key material and registry
+credentials in the host's credential store. See the [Docker Desktop setup guide](https://docs.docker.com/desktop/setup/install/linux/#signing-in-with-docker-desktop-for-linux).
+
 ## Platform owner
 
 The operator has a separate sign-in that lists every company, opens any company's books and resets any

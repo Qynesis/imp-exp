@@ -78,7 +78,7 @@ export function TripSheet(preset: Preset) {
           },
           costs: cur ? [] : costs,
         })
-        toast(cur ? 'Trip saved' : `Trip TR-${db.seq.trip ?? 1001} booked`)
+        toast(cur ? 'Trip saved' : 'Trip booked')
       }}>
       <div className="field wide">
         <Segmented<Mode> label="Vehicle" value={v.mode} onChange={(m) => set('mode', m)} options={[

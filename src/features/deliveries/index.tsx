@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { byId, fdate, fmt, fshort, hasSampleDelivery, invoiceDelivery, todayISO, lastNDays, loadingList, pendingDeliveries, returnsBetween, tk, type Delivery, type Invoice } from '@shared/domain'
+import { byId, fdate, fmt, fshort, hasSampleDelivery, invoiceDelivery, lastNDays, loadingList, pendingDeliveries, returnsBetween, tk, type Delivery, type Invoice } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { BarList } from '@/components/charts/BarList'
 import { PageHead } from '@/components/PageHead'
@@ -25,9 +25,6 @@ export default function DeliveriesPage({ params: [tabParam] }: FeatureRouteProps
   const toast = useToast()
   const confirm = useConfirm()
   const samples = hasSampleDelivery(db)
-  const loadSamples = () => {
-    if (!act('loadSampleDelivery', { today: todayISO() })) toast('Sample bills, deliveries and returns loaded for “Sample Dealer (test)”')
-  }
   const removeSamples = async () => {
     if (!(await confirm({ title: 'Remove the sample data?', message: 'The sample dealer and its bills, deliveries and returns are removed. Your real records are not touched.', confirmLabel: 'Remove samples', destructive: true }))) return
     if (!act('removeSampleDelivery', {})) toast('Sample data removed')
@@ -42,9 +39,7 @@ export default function DeliveriesPage({ params: [tabParam] }: FeatureRouteProps
     <>
       <PageHead title="Delivery" sub="Bills wait here until the goods go. Deliver all or part, and record anything that comes back." actions={
         <>
-          {samples
-            ? <Button variant="ghost" icon="trash" className="edit-only" onClick={() => void removeSamples()}>Remove sample data</Button>
-            : <Button variant="ghost" icon="box" className="edit-only" onClick={loadSamples}>Load sample data</Button>}
+          {samples && <Button variant="ghost" icon="trash" className="edit-only" onClick={() => void removeSamples()}>Remove sample data</Button>}
           <Button variant="secondary" icon="undo" onClick={() => sheets.open(ReturnSheet, {})}>Record a return</Button>
           <Button icon="plus" onClick={() => go('sell')}>New sale</Button>
         </>
@@ -64,14 +59,14 @@ export default function DeliveriesPage({ params: [tabParam] }: FeatureRouteProps
       <Segmented<Tab> label="Delivery section" value={tab} onChange={(t) => go(t === 'pending' ? 'deliveries' : 'deliveries/' + t)} options={[
         { value: 'pending', label: `Pending (${pending.length})` }, { value: 'delivered', label: 'Delivered' }, { value: 'returns', label: `Returns (${(db.returns || []).length})` },
       ]} />
-      {tab === 'pending' && <PendingTab rows={pending} open={(inv) => sheets.open(ViewInvoiceSheet, { invoiceId: inv.id })} onSample={samples ? undefined : loadSamples} />}
+      {tab === 'pending' && <PendingTab rows={pending} open={(inv) => sheets.open(ViewInvoiceSheet, { invoiceId: inv.id })} />}
       {tab === 'delivered' && <DeliveredTab />}
       {tab === 'returns' && <ReturnsTab />}
     </>
   )
 }
 
-function PendingTab({ rows: all, open, onSample }: { rows: ReturnType<typeof pendingDeliveries>; open: (inv: Invoice) => void; onSample?: () => void }) {
+function PendingTab({ rows: all, open }: { rows: ReturnType<typeof pendingDeliveries>; open: (inv: Invoice) => void }) {
   const { db } = useBooks()
   const sheets = useSheets()
   const [q, setQ] = useState('')
@@ -92,9 +87,6 @@ function PendingTab({ rows: all, open, onSample }: { rows: ReturnType<typeof pen
           ))}
         </div>
       </Card>
-    )}
-    {!all.length && onSample && (
-      <div className="next-step"><span>Nothing is waiting. Load sample data to see pending, part-delivered, closed and returned bills.</span><Button size="sm" icon="box" className="edit-only" onClick={onSample}>Load sample data</Button></div>
     )}
     <Card icon="clock" title="Waiting for delivery" sub="Oldest first. Stock is still in the warehouse for these; it is held for them."
       action={<SearchBox value={q} onChange={setQ} placeholder="Bill no. or dealer" label="Search waiting bills" />}>

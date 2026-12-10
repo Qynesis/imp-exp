@@ -15,10 +15,16 @@ export interface FeatureRouteProps {
   params: string[]
 }
 
-export type NavGroup = 'Buying' | 'Stock' | 'Selling' | 'Money'
+export type NavGroup = 'Buying' | 'Stock' | 'Selling' | 'Money' | 'Administration' | 'You'
+
+/** Screens that are not a role page: who opens them is fixed (`access`), not set per role. */
+export type AppScreenId = 'people' | 'admins' | 'roles' | 'account' | 'corrections'
+export type ScreenId = PageId | AppScreenId
 
 export interface FeatureDef {
-  id: PageId
+  id: ScreenId
+  /** For screens outside the role pages: admins (Settings: edit), the Superadmin only, or anyone signed in. */
+  access?: 'admin' | 'superadmin' | 'anyone' | 'records'
   label: string
   /** Shown beside the label in the menu. */
   icon: IconName
@@ -59,7 +65,13 @@ export const FEATURES: FeatureDef[] = [
   { id: 'investors', icon: 'pie', label: 'Investors', group: 'Money', load: () => import('@/features/investors') },
   { id: 'insights', icon: 'target', label: 'Business insights', group: 'Money', load: () => import('@/features/insights') },
   { id: 'reports', icon: 'chart', label: 'Reports', group: 'Money', load: () => import('@/features/reports') },
-  { id: 'settings', icon: 'settings', label: 'Users, roles and settings', group: 'Money', load: () => import('@/features/settings') },
+  // administration: admins see it all; only the Superadmin sees Admins (the server enforces the same)
+  { id: 'people', icon: 'users', label: 'People', group: 'Administration', access: 'admin', load: () => import('@/features/people') },
+  { id: 'admins', icon: 'shield', label: 'Admins', group: 'Administration', access: 'superadmin', load: () => import('@/features/admins') },
+  { id: 'roles', icon: 'badge', label: 'Roles', group: 'Administration', access: 'admin', load: () => import('@/features/roles') },
+  { id: 'corrections', icon: 'edit', label: 'Correct records', group: 'Administration', access: 'records', load: () => import('@/features/corrections') },
+  { id: 'settings', icon: 'building', label: 'Company', group: 'Administration', load: () => import('@/features/settings') },
+  { id: 'account', icon: 'settings', label: 'My account', group: 'You', access: 'anyone', load: () => import('@/features/account') },
 ]
 
 /** Which screens get a phone tab first, when the role can open them. Four tabs plus "More". */

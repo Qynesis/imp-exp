@@ -3,10 +3,12 @@ import { byId, byDateTs, fdate, fmt, foCalc, tk, type FactoryReceipt, type Facto
 import { CustomView } from '@/components/CustomFields'
 import { ClipButton } from '@/components/attachments/Attachments'
 import { PageHead } from '@/components/PageHead'
+import { useMovedRecord } from '@/core/store/created'
 import { useBooks } from '@/core/store/context'
 import { PaySheet } from '@/features/payments/PaySheet'
 import { shareOnWhatsApp } from '@/components/share'
-import { Button, Card, DataTable, Empty, Pill, Progress, usePrint, useSheets } from '@/ui'
+import { go } from '@/core/router'
+import { Button, Card, DataTable, Empty, Pill, Progress, useConfirm, usePrint, useSheets, useToast } from '@/ui'
 import { OrderProgress } from './OrderProgress'
 import { OrderStatementDoc } from './orderDocs'
 import { orderStatementText } from './orderText'
@@ -47,12 +49,13 @@ export function FactoryOrderDetailPage({ id }: { id: string }) {
   const see = useSee()
   const sheets = useSheets()
   const print = usePrint()
+  const pending = useMovedRecord('factoryOrders', id, 'factory-orders/')
   const o = byId(db.factoryOrders, id)
   if (!o) {
     return (
       <>
-        <PageHead title="Order not found" back={{ to: 'factory-orders', label: 'Factory orders' }} />
-        <Card><Empty>There is no factory order {id}.</Empty></Card>
+        <PageHead title={pending ? 'Saving the order…' : 'Order not found'} back={{ to: 'factory-orders', label: 'Factory orders' }} />
+        <Card><Empty>{pending ? 'The order is being saved. It opens here as soon as the server confirms it.' : `There is no factory order ${id}. It may have been deleted, or it was not saved – check Factory orders.`}</Empty></Card>
       </>
     )
   }
@@ -83,6 +86,7 @@ export function FactoryOrderDetailPage({ id }: { id: string }) {
             <Button icon="wallet" variant="secondary" onClick={() => sheets.open(PaySheet, { kind: 'factory', orderId: o.id, crumb: 'Factory order' })}>Pay factory</Button>
             <Button variant="secondary" icon="truck" disabled={c.pending <= 0} onClick={() => sheets.open(TripSheet, { purpose: 'pickup', orderId: o.id })}>Arrange pickup</Button>
             <Button icon="arrowIn" disabled={c.pending <= 0} onClick={() => sheets.open(ReceiveShipmentSheet, { orderId: o.id })}>Receive shipment</Button>
+            <DeleteOrderButton orderId={o.id} />
           </>
         }
       />
@@ -172,4 +176,29 @@ export function FactoryOrderDetailPage({ id }: { id: string }) {
       ) : <Card icon="wallet" title="Payment history for this lot"><Empty>Payments, bills and factory prices are hidden for your role.</Empty></Card>}
     </>
   )
+}
+
+/** "Delete order": only an order nothing came of yet; asks first and says what happens. */
+function DeleteOrderButton({ orderId }: { orderId: string }) {
+  const { db, act, saveNow } = useBooks()
+  const confirm = useConfirm()
+  const toast = useToast()
+  const o = byId(db.factoryOrders, orderId)
+  if (!o) return null
+  const blocked = o.receipts.length ? 'goods were received' : o.bills.length ? 'the factory has billed it' : o.settlements?.length ? 'material was settled' : ''
+  const paid = o.payments.reduce((s, p) => s + p.amount, 0)
+  const del = async () => {
+    if (blocked) return toast(`${o.id} cannot be deleted: ${blocked}. Use Change order instead.`)
+    const parts = [
+      o.materials.length ? `The materials handed over (${o.materials.map((m) => `${fmt(m.given)} ${byId(db.products, m.productId)?.unit || ''} ${byId(db.products, m.productId)?.name || ''}`.trim()).join(', ')}) come back into stock.` : '',
+      paid > 0 ? `The ${tk(paid)} paid on it is removed from the cashbook.` : '',
+      o.estimateId ? `Estimate ${o.estimateId} becomes approved again.` : '',
+    ].filter(Boolean)
+    if (!(await confirm({ title: `Delete ${o.id}?`, message: `${parts.join(' ')} This cannot be undone.`.trim(), confirmLabel: 'Delete order', destructive: true }))) return
+    const why = act('removeFactoryOrder', o.id) ?? (await saveNow())
+    if (why) return toast(why)
+    toast(`${o.id} deleted`)
+    go('factory-orders')
+  }
+  return <Button variant="ghost" icon="trash" disabled={!!blocked} title={blocked ? `Cannot delete: ${blocked}` : 'Delete this order'} onClick={() => void del()}>Delete order</Button>
 }

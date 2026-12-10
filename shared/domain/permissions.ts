@@ -53,7 +53,8 @@ export function levelFor(db: Pick<Db, 'users' | 'roles'>, userId: string, page: 
   if (!role) return 'none'
   // everyone linked to an employee sees their own work, pay and history, read-only
   if (page === 'my-work') return user.employeeId ? 'view' : 'none'
-  if (role.id === OWNER_ROLE_ID) return 'edit'
+  // the Owner here, Superadmin and Admin on the server: fixed roles with everything
+  if (role.id === OWNER_ROLE_ID || role.system) return 'edit'
   return roleLevel(role, page)
 }
 
@@ -104,7 +105,7 @@ export function canSee(db: Pick<Db, 'users' | 'roles'>, userId: string, key: See
   const user = db.users.find((u) => u.id === userId)
   const role = user && db.roles.find((r) => r.id === user.roleId)
   if (!role) return false
-  if (role.id === OWNER_ROLE_ID) return true
+  if (role.id === OWNER_ROLE_ID || role.system) return true
   return role.see?.[key] ?? role.id === 'accountant'
 }
 

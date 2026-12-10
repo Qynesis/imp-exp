@@ -1,5 +1,6 @@
 import { byId, dealerLedger, invTotal, todayISO, type CourierProvider, type Db, type Invoice } from '@shared/domain'
-import type { Area, BookRequest, BookResult, TrackResult } from '@shared/courier'
+import { COURIER_PROVIDERS, type Area, type BookRequest, type BookResult, type TrackResult } from '@shared/courier'
+import { ApiError } from '@/core/api/client'
 import { useBooks } from '@/core/store/context'
 
 /** Who and what to send for an invoice: the dealer's details and what they still owe on it. */
@@ -18,17 +19,20 @@ export function parcelDefaults(db: Db, inv: Invoice): BookRequest {
   }
 }
 
+/** Real couriers (the simulated "demo" courier is not offered; test mode covers trying the flow). */
+export const REAL_COURIERS: CourierProvider[] = COURIER_PROVIDERS.filter((p) => p !== 'demo')
+
 /** The couriers offered when booking: the enabled ones, default first. */
 export function enabledCouriers(db: Db): CourierProvider[] {
   const c = db.company.courier
-  const def = c?.provider || 'demo'
-  return [def, ...(c?.enabled || []).filter((p) => p !== def)]
+  const def = c?.provider && c.provider !== 'demo' ? c.provider : 'manual'
+  return [def, ...(c?.enabled || []).filter((p) => p !== def && p !== 'demo')]
 }
 
 /** Book parcels, track them and look up courier areas, through the books API. */
 export function useCourier() {
   const { db, act, call } = useBooks()
-  const provider: CourierProvider = db.company.courier?.provider || 'demo'
+  const provider: CourierProvider = enabledCouriers(db)[0]
 
   /** Book with a courier and save the parcel; `invoice` links it to a sale (any customer when absent). */
   async function book(req: BookRequest, opts: { provider?: CourierProvider; invoice?: Invoice } = {}): Promise<string> {
@@ -45,9 +49,17 @@ export function useCourier() {
   async function refresh(parcelId: string): Promise<string> {
     const p = byId(db.parcels || [], parcelId)
     if (!p || p.provider === 'manual') return p?.status || ''
-    const r = await call<{ status: string }>('POST', 'courier/status', { consignmentId: p.consignmentId, provider: p.provider, test: p.test })
-    act('setParcelStatus', { id: p.id, status: r.status, date: todayISO() })
-    return r.status
+    try {
+      // one request: the server asks the courier and, when the status changed, records it with the date
+      const r = await call<{ status: string }>('POST', `parcels/${encodeURIComponent(p.id)}/refresh`)
+      return r.status
+    } catch (e) {
+      // a server without that route: ask the courier, then record the status ourselves
+      if (!(e instanceof ApiError) || e.status !== 404) throw e
+      const r = await call<{ status: string }>('POST', 'courier/status', { consignmentId: p.consignmentId, provider: p.provider, test: p.test })
+      act('setParcelStatus', { id: p.id, status: r.status, date: todayISO() })
+      return r.status
+    }
   }
 
   const track = (p: CourierProvider, code: string, test?: boolean) => call<TrackResult>('POST', 'courier/track', { provider: p, code, test })

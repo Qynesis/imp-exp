@@ -38,6 +38,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; screen?: boo
     return (
       <div className="splash" role="alert">
         <p>{stale ? 'A newer version of the app is available.' : 'Something went wrong on this screen. Your saved books are safe.'}</p>
+        {!stale && <details><summary>Details</summary><code>{error.message}</code></details>}
         <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Reload</button>
       </div>
     )

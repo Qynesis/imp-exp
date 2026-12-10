@@ -10,7 +10,6 @@ that text as it is, so write messages for people, not developers.
 | 401 | No session or it expired ("Please sign in again.") |
 | 403 | Signed in but not allowed ("Your role is view-only.", "Only an admin can do that.") |
 | 404 | Unknown route or record |
-| 402 | Subscription ended: the books are read-only until a plan is paid |
 | 409 | Version conflict ("Someone else changed the books.") or duplicate (email taken) |
 | 429 | Too many sign-in attempts |
 | 502 | The courier or SMS/WhatsApp provider failed (its message is passed on) |
@@ -29,7 +28,7 @@ don't copy it.
 | `POST /api/login` | public, rate limited | `LoginRequest` → `BooksResponse` or `PlatformLoginResponse` | Platform email returns `{ platform: true, token }`. Hash even for unknown emails (no timing leak) |
 | `POST /api/logout` | token | → `{ ok }` | Deletes the session |
 | `GET /api/books?v=N` | user | → `BooksResponse` or `{ same: true, version, billing }` | `same` when N equals the current version (cheap polling). Every books answer carries the `billing` summary |
-| `PUT /api/books` | user, any edit right | `SaveBooksRequest` → `{ version }` | 402 when the subscription has ended (not for the platform owner). 409 if `baseVersion` ≠ current. `users` are always kept from the server; non-admins can't change `roles`, `company`, `fieldDefs`, `businessTypes`; the Owner role must remain |
+| `PUT /api/books` | user, any edit right | `SaveBooksRequest` → `{ version }` | 409 if `baseVersion` ≠ current. 403 from `receiptRefusal` when someone who is not an admin and has no Warehouse edit access turns a pending supplier bill into stock, saves a bill straight into stock, or adds a factory receipt (04 §4.24). A trial that has ended never blocks saving. `users` are always kept from the server; non-admins can't change `roles`, `company`, `fieldDefs`, `businessTypes`; the Owner role must remain |
 | `POST /api/users` | admin | `NewUserRequest` → `{ db, version }` | 409 if email taken |
 | `PATCH /api/users` | admin | `EditUserRequest` → `{ db, version }` | Keep at least one Owner; a password change ends that user's other sessions |
 | `DELETE /api/users?id=` | admin | → `{ db, version }` | Not yourself; not the last Owner |
@@ -44,14 +43,22 @@ don't copy it.
 | `GET /api/messaging/settings` | admin | → per channel `{ hints, configured, fromServer }` | |
 | `PUT /api/messaging/settings` | admin | `{ channel, values, clear? }` → `{ ok }` | |
 | `POST /api/messaging/send` | editor | `{ channel, to, text, test? }` → `{ id }` | Test mode (company or request) sends nothing |
-| `GET /api/billing` | user | → `BillingView` | Summary, payments (newest first), whether online payment is offered, manual payment details |
-| `POST /api/billing/claim` | admin | `{ plan, method: bkash\|nagad\|rocket\|bank, tranId, sender, paidOn, note }` → `BillingView` | "I paid": a `pending` payment for the platform owner. 409 if the transaction id was already sent |
-| `POST /api/billing/checkout` | admin | `{ plan }` → `{ url }` or `{ test, tranId }` | Starts an SSLCommerz checkout; `test` when payments are simulated |
-| `POST /api/billing/test-pay` | admin | `{ tranId, result: paid\|cancelled }` → `BillingView` | Only in test mode |
-| `POST /api/billing/return` | public | gateway form `{ tran_id, val_id, status }` → 303 to `#/settings/billing?payment=…` | Validates `val_id` with SSLCommerz before marking paid; `?ipn=1` answers JSON |
-| `POST /api/files` | editor, active plan | `{ name, type: image/jpeg\|png\|webp\|gif\|application/pdf, data: base64 }` → `{ id, name, type, size }` | Up to 3 MB; photos are shrunk in the browser first. Linked to a payment with the `attach` command |
+| `GET /api/billing` | user | → `BillingView` | **Kept on the server, not called by the app any more** (the Subscription screen was removed). Summary, payments, online/manual details |
+| `POST /api/billing/claim` | admin | `{ plan, method: bkash\|nagad\|rocket\|bank, tranId, sender, paidOn, note }` → `BillingView` | "I paid": a `pending` payment for the platform owner. 409 if the transaction id was already sent  Not used by the app now. |
+| `POST /api/billing/checkout` | admin | `{ plan }` → `{ url }` or `{ test, tranId }` | Starts an SSLCommerz checkout; `test` when payments are simulated  Not used by the app now. |
+| `POST /api/billing/test-pay` | admin | `{ tranId, result: paid\|cancelled }` → `BillingView` | Only in test mode  Not used by the app now. |
+| `POST /api/billing/return` | public | gateway form `{ tran_id, val_id, status }` → 303 to `#/settings/billing?payment=…` | Validates `val_id` with SSLCommerz before marking paid; `?ipn=1` answers JSON  Not used by the app now. |
+| `POST /api/files` | editor | `{ name, type: image/jpeg\|png\|webp\|gif\|application/pdf, data: base64 }` → `{ id, name, type, size }` | Up to 3 MB; photos are shrunk in the browser first. Linked to a payment with the `attach` command |
 | `GET /api/files?id=` | user | → `{ name, type, data }` | Only the owner company's files (404 for others) |
 | `DELETE /api/files?id=` | editor | → `{ ok }` | |
+| `GET /api/assistant` | user | → `{ ai }` | Whether the Claude assistant is set up (`ANTHROPIC_API_KEY`) |
+| `POST /api/assistant/chat` | user | `{ messages: { role, text }[] }` → `{ reply, used, ai }` | Last 20 turns, 4,000 chars each. 20 questions a minute per company (429). Claude reads the books only through the role's read-only tools; without a key the built-in answerer replies |
+| `POST /api/leave` | user linked to an employee | `{ op: request, kind, from, to, half?, reason }` or `{ op: cancel, id }` → `{ db, version }` | 403 if the login has no employee. Kind: casual, sick, annual, unpaid, other |
+| `POST /api/attendance` | user linked to an employee | `{ op: in, lat?, lng? }` or `{ op: out, work, output? }` (+ device time zone) → `{ db, version }` | Self check-in and check-out; distance from the workplace is recorded |
+| `POST /api/work-report` | user | `{ op: submit\|withdraw\|reply\|review, … }` → `{ db, version }` | Employees submit or withdraw their own; the manager or the office reviews (`reviewed\|approved\|changes`); 403 otherwise |
+| `POST /api/enquiry` | public (token optional) | `{ company, name, phone, email, branches, needs }` → `{ id }` | "Contact us" for Enterprise. Needs company, name, a phone or a valid email, and ≥ 10 chars of needs. 5 per client per hour (429). With a company token the company is attached. Newest 500 kept |
+| `GET /api/platform/enquiries` | platform | → `{ enquiries: EnterpriseEnquiry[] }` | Newest first |
+| `POST /api/platform/enquiry` | platform | `{ id, status: new\|contacted\|closed }` → `{ enquiries }` | |
 | `GET /api/platform/companies` | platform | → `{ companies: CompanySummary[] }` | Includes each company's `billing` summary and pending `claims` |
 | `POST /api/platform/billing` | platform | `{ tenantId, action: approve\|reject\|extend\|free\|unfree, paymentId?, reason?, days? }` | Audited |
 | `POST /api/platform/open` | platform | `{ tenantId }` → `BooksResponse` | 4-hour session as the company owner; audited |
@@ -116,12 +123,18 @@ The page and level are the permission needed (see 05 §5.4). "Admin" means `sett
 | `saveEstimate`, `setEstimateStatus`, `removeEstimate` | factory-orders edit | Factory | Status `draft → sent → approved/rejected → ordered` |
 | `newFactoryOrder` | factory-orders edit | Factory | `{ factoryId, type, productId, qty, rate, placed, expected, advance, method, materials, custom, estimateId? }` |
 | `amendOrder` | factory-orders edit | Factory | `{ orderId, qty, rate, date, reason }` |
-| `receiveShipment` | factory-orders edit | Factory | `{ orderId, date, challan, qty, damaged, note, freight?, freightInCost?, method? }` |
+| `receiveShipment` | **warehouse edit or admin** | Factory | `{ orderId, date, challan, qty, damaged, note, freight?, freightInCost?, method?, siteId?, by }`. Refused: qty > still due, future date, date before the order was placed |
 | `factoryBill`, `payFactory` | factory-orders edit | Factory | |
 | `settleFactoryMaterial` | factory-orders edit | Factory | `{ orderId, productId, qty, kind: returned\|wasted, note, date }` |
-| `addSupplier`, `newPurchase`, `paySupplier` | suppliers edit | Purchasing | |
-| `newImport`, `addImportCost`, `markImportStep` | imports edit | Trade | |
-| `saveCustoms`, `toggleCustomsDoc`, `markCustomsStage` | customs edit | Trade | |
+| `addSupplier`, `paySupplier` | suppliers edit | Purchasing | |
+| `newPurchase` | suppliers edit | Purchasing | `{ …bill, siteId?, pending?, expected?, by }`. `pending: false` (goods straight into stock) needs warehouse edit or admin. Duplicate bill number per supplier refused |
+| `confirmPurchase` | **warehouse edit or admin** | Warehouse | `{ purchaseId, date, siteId?, short?, note?, by }` (04 §4.24) |
+| `cancelPurchase` | suppliers edit | Purchasing | `purchaseId`: only while pending and unpaid |
+| `saveWarehouse`, `transferStock`, `cancelTransfer` | warehouse edit (code: admin) | Warehouse | Code 2–12 of A–Z, 0–9, `-`, unique per company |
+| `newImport`, `addImportCost` | imports edit | Trade | |
+| `markImportStep`, `setStepDate` | imports edit (warehouse step: warehouse or imports edit) | Trade | `{ importId, key, date, note?, by?, siteId? }`. Steps must be in date order, no future dates (04 §4.23) |
+| `saveCustoms`, `toggleCustomsDoc` | customs edit | Trade | |
+| `markCustomsStage` | customs edit | Trade | `{ importId, key, date, note?, by? }`. Not before the previous stage, no future dates |
 | `saveDealer` | dealers edit | Sales | |
 | `saveQuote`, `setQuoteStatus`, `removeQuote` | sell edit | Sales | |
 | `saveInvoice` | sell edit | Sales | `{ id, data, final, deliverNow?, quoteId? }` |

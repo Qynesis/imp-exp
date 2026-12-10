@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { LangSwitch } from '@/components/LangSwitch'
-import { BRAND, POWERED_BY } from '@/config/brand'
+import { POWERED_BY } from '@/config/brand'
 import { go as navigate } from '@/core/router'
-import { Icon, Logo } from '@/ui'
+import { Icon } from '@/ui'
 import { scrollToSection as scrollTo } from './scroll'
 
 /**
@@ -31,7 +31,7 @@ export function SiteNav({ links }: { links: { label: string; to: string }[] }) {
   }
   return (
     <header className={`px-nav${shadow ? ' shadow' : ''}`}>
-      <a className="px-brand" href="#/" aria-label={`${BRAND} home`}><Logo height={34} /></a>
+      <a className="px-brand" href="#/" aria-label="Star Bangla Trading home"><img className="px-logo" src="/media/starbangla-logo.webp" alt="Star Bangla Trading" width={96} height={49} /></a>
       <nav className={open ? 'open' : ''} aria-label="Main">
         {links.map((l) => <button key={l.to} type="button" onClick={() => go(l.to)}>{l.label}</button>)}
         <a className="px-nav-signin" href="#/signin">Sign in</a>
@@ -156,7 +156,7 @@ export function SiteFooter() {
     <footer className="px-foot">
       <div className="px-foot-inner">
         <div className="px-foot-brand">
-          <Logo height={36} />
+          <img className="px-logo lg" src="/media/starbangla-logo.webp" alt="Star Bangla Trading" width={120} height={61} loading="lazy" />
           <p>Import, export, factory and distribution management, made in Bangladesh for traders everywhere.</p>
         </div>
         <div>
@@ -174,11 +174,11 @@ export function SiteFooter() {
           <b>Account</b>
           <a href="#/signin">Sign in</a>
           <a href="#/signup">Start free trial</a>
-          <a href="#/signin">Try the demo</a>
+          <a href="#/signin">Sign in</a>
         </div>
       </div>
       <div className="px-foot-base">
-        <span>© {new Date().getFullYear()} {BRAND} · powered by {POWERED_BY}</span>
+        <span>© {new Date().getFullYear()} Star Bangla Trading · powered by {POWERED_BY}</span>
         <span>Made in Bangladesh for traders, factories and distributors</span>
       </div>
     </footer>

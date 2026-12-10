@@ -42,7 +42,12 @@ the API project. It has been checked with `prisma validate`, `prisma format` and
 | `accountHeads`, `expenseAccounts`, `expenseEntries` | `AccountHead`, `ExpenseAccount`, `ExpenseEntry` | One bill per account and period: `CREATE UNIQUE INDEX ON "ExpenseEntry" ("accountId", period) WHERE kind = 'bill'` |
 | `products[].barcode`, `perCarton` | `Product.barcode`, `Product.perCarton` | `CREATE UNIQUE INDEX ON "Product" ("tenantId", barcode) WHERE barcode IS NOT NULL` |
 | `attachments` on payments; KV `file:<tenant>:<id>` | `attachments` JSON + `StoredFile` | Bytes in object storage (S3/R2), never in Postgres |
-| KV `billing:<id>`, `billingtx:<tran>` | `Subscription`, `SubscriptionPayment` | Owned by the platform: never in the books, never changed by a books save |
+| KV `billing:<id>`, `billingtx:<tran>` | `Subscription`, `SubscriptionPayment` | Owned by the platform: never in the books, never changed by a books save. Kept for records only; the app no longer uses or enforces them |
+| KV `enquiries` | `EnterpriseEnquiry` | Platform level; `tenantId` set when sent from inside a company |
+| `purchases[].pending`, `expected`, `by`, `recv{date,by,short,note}`, `siteId` | `Purchase.pending`, `expected`, `enteredBy`, `recvDate`, `recvBy`, `recvShort`, `recvNote`, `siteId` | Pending bills add no stock; `CHECK ("recvShort" IS NULL OR "recvShort" < qty)` |
+| `factoryOrders[].receipts[].by`, `siteId` | `FactoryReceipt.by`, `siteId` | |
+| `imports[].steps[k].note/by`, `customs.stageNotes` | `ShipmentStep.note/by`, `CustomsInfo.stageNotes` | Notes up to 500 chars |
+| `warehouses[].code` | `WarehouseSite.code` | Unique per company, upper-case |
 | KV `courier:<t>:<p>`, `messaging:<t>:<ch>` | `IntegrationSecret` | Encrypted |
 | KV `session:*`, `account:*`, `platform` | `Session`, `User`, `PlatformAdmin` | |
 | KV `audit` | `AuditLog` | |

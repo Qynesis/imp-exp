@@ -22,7 +22,7 @@ import { countryByCode } from './countries'
 import { investorRows, profitPool, splitProfit } from './calc/investors'
 import type {
   Advance, BusinessTypeId, Category, Collection, Company, CustomsInfo, CustomsStage, Dealer, Db, Direction, Employee, Expense, Factory,
-  FactoryOrderType, FieldDef, ISODate, Invoice, Delivery, FactoryEstimate, MaterialGiven, MessageLog, MessagingSettings, SalesQuote, SalesReturn, MaterialSettlement, Parcel, Production, TransportLink, Trip, TripStatus, Vehicle, StockAdjustment, MonthKey, PayrollLine, Permissions, Product, Shipment, StepKey, Supplier, SupplierTerms,
+  FactoryOrderType, FieldDef, ISODate, Invoice, OfficeCost, OfficeCostKind, Delivery, FactoryEstimate, MaterialGiven, MessageLog, MessagingSettings, SalesQuote, SalesReturn, MaterialSettlement, Parcel, Production, TransportLink, Trip, TripStatus, Vehicle, StockAdjustment, MonthKey, PayrollLine, Permissions, Product, Shipment, StepKey, Supplier, SupplierTerms,
   CustomValues, CostGroup, TradeInfo, JobEvent, LeaveRequest, WorkReport, WorkPlace, Role, WarehouseSite, WorkDay, FixedAsset, Investor, InvestorTxnKind, Attachment, ChangeArea, ChangeNote, Currency, ExpenseAccount, ExpenseEntry, TaxKind, TaxPayment, TaxRate, AccountHead, AttachTarget,
 } from './types'
 
@@ -51,6 +51,44 @@ export interface NewShipmentInput extends Omit<Shipment, 'id' | 'ts' | 'costs' |
   expected: ISODate
 }
 export type InvoiceData = Omit<Invoice, 'id' | 'ts' | 'status'>
+
+const OFFICE_COST_HEAD: Record<OfficeCostKind, string> = {
+  transport: 'Delivery transport', cod: 'COD collection charge', loading: 'Loading and unloading', packing: 'Packing', other: 'Other sales cost',
+}
+/** Office costs must be whole and positive. */
+function checkOfficeCosts(list: OfficeCost[] | undefined) {
+  for (const c of list ?? []) {
+    if (!(c.amount > 0)) throw new Error('Each company cost needs an amount above zero.')
+    if (!c.method?.trim()) throw new Error('Say how each company cost is paid (Cash, Bank, bKash, Courier deduction…).')
+  }
+}
+/**
+ * Make a bill final: its number, frozen product wording and cost, the estimate marked billed, and
+ * every office cost posted as an expense of that day (so it reaches the cashbook and profit and loss).
+ * Stock does not move here: the warehouse delivers it (all or part) from Delivery.
+ */
+function finalizeInvoice(d: Db, inv: Invoice, o: { deliverNow?: boolean }) {
+  inv.status = 'final'
+  inv.id = (d.company.invoicePrefix || '') + d.seq.inv++
+  inv.stockOnDelivery = true
+  inv.ts = tick(d)
+  for (const l of inv.lines) {
+    // freeze wording and cost so later edits to the product do not change old invoices or profit
+    const prod = mustFind(d.products, l.productId, 'Product')
+    l.name = prod.name
+    l.unit = prod.unit
+    l.cost = prod.cost
+  }
+  for (const c of inv.officeCosts ?? []) {
+    d.expenses.push({ id: uid(d, 'ex'), ts: tick(d), date: inv.date, head: OFFICE_COST_HEAD[c.kind] ?? 'Other sales cost', details: `Bill ${inv.id}${c.label ? ' · ' + c.label : ''}`, amount: c.amount, method: c.method, invoiceId: inv.id })
+  }
+  if (o.deliverNow) deliver(d, { invoiceId: inv.id, date: inv.date, lines: inv.lines.map((l) => ({ productId: l.productId, qty: l.qty })), via: 'pickup', receivedBy: '', note: 'Handed over with the bill' })
+  const q = byId(d.quotes || [], inv.quoteId)
+  if (q) {
+    q.status = 'invoiced'
+    q.invoiceId = inv.id
+  }
+}
 
 export const actions = {
   /** Restore a backup. Users and roles stay as they are. */
@@ -149,6 +187,7 @@ export const actions = {
     mustFind(d.factories, p.id, 'Factory').archived = p.archived || undefined
   },
   newFactoryOrder(d: Db, p: NewFactoryOrderInput) {
+    if (p.expected && p.expected < p.placed) throw new Error('The expected delivery date cannot be before the order date. Pick a later date or leave it empty.')
     const id = 'FO-' + d.seq.fo++
     const order = {
       id, ts: tick(d), factoryId: p.factoryId, type: p.type, productId: p.productId, qty: p.qty, rate: p.rate,
@@ -163,6 +202,24 @@ export const actions = {
       est.status = 'ordered'
       est.orderId = id
     }
+  },
+  /**
+   * Delete a factory order placed by mistake. Only while nothing came of it: no goods received, no
+   * factory bill, no material settled. The materials handed over come back into stock, payments made
+   * on it (the advance) are removed with it, and the estimate it came from is approved again.
+   */
+  removeFactoryOrder(d: Db, id: string) {
+    const o = mustFind(d.factoryOrders, id, 'Factory order')
+    if (o.receipts.length) throw new Error(`${o.id} has goods received. It cannot be deleted; use Change order to stop waiting for the rest.`)
+    if (o.bills.length) throw new Error(`${o.id} has a factory bill. It cannot be deleted; correct the bill under Correct records first.`)
+    if (o.settlements?.length) throw new Error(`${o.id} has material taken back or written off. It cannot be deleted.`)
+    for (const m of o.materials) mustFind(d.products, m.productId, 'Product').stock += m.given
+    const est = byId(d.estimates || [], o.estimateId)
+    if (est && est.orderId === o.id) {
+      est.status = 'approved'
+      est.orderId = undefined
+    }
+    d.factoryOrders = d.factoryOrders.filter((x) => x !== o)
   },
   /** A new estimate, or changes to one that has not become an order yet. */
   saveEstimate(d: Db, p: Omit<FactoryEstimate, 'id' | 'ts' | 'status'> & { id?: string }) {
@@ -562,32 +619,51 @@ export const actions = {
    * Save a draft, or make the final bill. A final bill does not take stock out: it waits in the
    * delivery section until the goods go, unless `deliverNow` says they were handed over on the spot.
    */
-  saveInvoice(d: Db, p: { id: string; data: InvoiceData; final: boolean; deliverNow?: boolean; quoteId?: string }) {
+  /**
+   * Save a bill. `final` (people who may approve: admins) makes it final at once; `submit` sends it
+   * for approval (status pending); neither keeps it as a draft. A final bill is never changed here –
+   * a saved record is corrected under Correct records.
+   */
+  saveInvoice(d: Db, p: { id: string; data: InvoiceData; final: boolean; submit?: boolean; deliverNow?: boolean; quoteId?: string }) {
     let inv = byId(d.invoices, p.id)
+    if (inv?.status === 'final') throw new Error('This bill is already approved. Correct it under Correct records, or record a return.')
+    checkOfficeCosts(p.data.officeCosts)
     if (!inv) {
       inv = { ...p.data, id: uid(d, 'DRAFT-'), status: 'draft', ts: 0 }
       d.invoices.push(inv)
     }
     Object.assign(inv, p.data, { ts: tick(d) })
+    if (!p.data.officeCosts?.length) delete inv.officeCosts
     if (p.quoteId) inv.quoteId = p.quoteId
-    if (p.final) {
-      inv.status = 'final'
-      inv.id = (d.company.invoicePrefix || '') + d.seq.inv++
-      inv.stockOnDelivery = true
-      for (const l of inv.lines) {
-        // freeze wording and cost so later edits to the product do not change old invoices or profit
-        const prod = mustFind(d.products, l.productId, 'Product')
-        l.name = prod.name
-        l.unit = prod.unit
-        l.cost = prod.cost
-      }
-      if (p.deliverNow) deliver(d, { invoiceId: inv.id, date: inv.date, lines: inv.lines.map((l) => ({ productId: l.productId, qty: l.qty })), via: 'pickup', receivedBy: '', note: 'Handed over with the bill' })
-      const q = byId(d.quotes || [], inv.quoteId)
-      if (q) {
-        q.status = 'invoiced'
-        q.invoiceId = inv.id
-      }
+    if (p.final) return finalizeInvoice(d, inv, { deliverNow: p.deliverNow })
+    if (p.submit) {
+      inv.status = 'pending'
+      inv.approval = { ...inv.approval, submittedOn: inv.date, decidedBy: undefined, decidedByName: undefined, decidedOn: undefined, note: undefined }
+    } else {
+      inv.status = 'draft'
     }
+  },
+  /** An admin approves a bill that waits for approval: it becomes final, numbered and waits in Delivery. */
+  approveInvoice(d: Db, p: { id: string; date: ISODate; note?: string }) {
+    const inv = mustFind(d.invoices, p.id, 'Invoice')
+    if (inv.status !== 'pending') throw new Error(inv.status === 'final' ? 'This bill is already approved.' : 'Only a bill sent for approval can be approved.')
+    inv.approval = { ...inv.approval, decidedOn: p.date, note: p.note?.trim() || undefined }
+    finalizeInvoice(d, inv, {})
+  },
+  /** An admin sends a bill back with a reason; the person who made it can change it and send it again. */
+  declineInvoice(d: Db, p: { id: string; date: ISODate; reason: string }) {
+    const inv = mustFind(d.invoices, p.id, 'Invoice')
+    if (inv.status !== 'pending') throw new Error('Only a bill waiting for approval can be declined.')
+    if (p.reason.trim().length < 3) throw new Error('Write why the bill is declined (at least 3 characters).')
+    inv.status = 'declined'
+    inv.approval = { ...inv.approval, decidedOn: p.date, note: p.reason.trim() }
+    inv.ts = tick(d)
+  },
+  /** Delete a bill that is not final (draft, waiting or declined). Final bills: Correct records. */
+  removeInvoice(d: Db, id: string) {
+    const inv = mustFind(d.invoices, id, 'Invoice')
+    if (inv.status === 'final') throw new Error('An approved bill is not deleted here. Use Correct records (Superadmin, or an admin they allow).')
+    d.invoices = d.invoices.filter((x) => x !== inv)
   },
   /** Goods handed over against an invoice, all or part. Stock leaves the warehouse here. */
   recordDelivery(d: Db, p: Omit<Delivery, 'id' | 'ts' | 'dealerId'>) {

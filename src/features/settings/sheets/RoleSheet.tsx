@@ -37,13 +37,14 @@ export function RoleSheet({ roleId }: { roleId?: string }) {
       <div className="field wide">
         <span className="field-label">Access to each screen</span>
         <div className="perm-list">
-          {PAGES.map(([page, label]) => (
+          {PAGES.filter(([page]) => page !== 'settings').map(([page, label]) => (
             <div className="perm" key={page}>
               <span>{label}</span>
               <Segmented<AccessLevel> label={label} value={perms[page] || 'none'} onChange={(l) => setPerms((p) => ({ ...p, [page]: l }))} options={LEVELS} />
             </div>
           ))}
         </div>
+        <small>Users, roles and settings are for the Superadmin and admins only. My work is open to anyone whose login is linked to an employee.</small>
       </div>
     </FormSheet>
   )

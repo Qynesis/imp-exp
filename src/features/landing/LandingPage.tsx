@@ -93,7 +93,7 @@ function Hero() {
         </motion.p>
         <motion.div className="px-actions" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.2 }}>
           <a className="px-btn" href="#/signup">Start free <Icon name="arrowRight" size={18} /></a>
-          <a className="px-btn px-btn-ghost" href="#/signin">Try the live demo</a>
+          <a className="px-btn px-btn-ghost" href="#/signin">Sign in</a>
         </motion.div>
       </div>
       <div className="px-hero-cards">
@@ -103,7 +103,7 @@ function Hero() {
         </motion.a>
         <motion.a href="#/signin" className="px-media-card" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.25 }}>
           <VideoBg src={M + 'insights-2.mp4'} poster={M + 'insights-2.jpg'} label="Reviewing sales charts on a phone" />
-          <span className="px-media-copy"><small><Icon name="sparkle" size={15} /> New</small><b>Business insights</b><em>See the demo →</em></span>
+          <span className="px-media-copy"><small><Icon name="sparkle" size={15} /> New</small><b>Business insights</b><em>Sign in →</em></span>
         </motion.a>
       </div>
     </section>
@@ -115,7 +115,7 @@ function Industries() {
     <section id="industries" className="px-section px-tight">
       <div className="px-row-head">
         <h2>Made for your trade</h2>
-        <a className="px-outline" href="#/signin">Try the demo <Icon name="chevron" size={14} /></a>
+        <a className="px-outline" href="#/signin">Sign in <Icon name="chevron" size={14} /></a>
       </div>
       <ChipPanel title={<>Popular with traders in <span aria-hidden="true">🇧🇩</span> Bangladesh</>} more={{ label: 'All features', onClick: () => scrollToSection('features') }}>
         {TRADES.map((t) => (
@@ -209,7 +209,7 @@ function Insights() {
           <ul className="px-checks">
             {items.map((x) => <li key={x.title}><span className="px-feature-icon sm"><Icon name={x.icon} size={18} /></span><span><b>{x.title}</b><small>{x.text}</small></span></li>)}
           </ul>
-          <a className="px-btn" href="#/signin">See it in the demo <Icon name="arrowRight" size={18} /></a>
+          <a className="px-btn" href="#/signin">Sign in <Icon name="arrowRight" size={18} /></a>
         </div>
       </div>
     </section>
@@ -248,7 +248,7 @@ function Closing() {
           <p>Free trial for every new company. Your data stays private to your company.</p>
           <div className="px-actions">
             <a className="px-btn px-btn-light" href="#/signup">Start your free trial <Icon name="arrowRight" size={18} /></a>
-            <a className="px-btn px-btn-clear" href="#/signin">Try the demo</a>
+            <a className="px-btn px-btn-clear" href="#/signin">Sign in</a>
           </div>
         </div>
       </Reveal>

@@ -46,6 +46,12 @@ Add the rest:
 - material settlement;
 - import landed cost; export shipped and paid;
 - purchase with part payment;
+- pending supplier bill: no stock until `confirmPurchase`; short or damaged needs a note and stays out
+  of stock; cannot confirm twice; cancel only while pending and unpaid;
+- receiving permission: a non-receiver's save that confirms a bill or adds a factory receipt gets 403;
+- shipment steps out of date order, or in the future, are refused;
+- warehouse code: bad format and duplicates refused, stored upper-case;
+- a company whose trial ended long ago can still save (no 402 anywhere);
 - payroll with advance and commission;
 - dealer ledger allocation (chosen bill, then oldest, with a leftover advance).
 
@@ -107,12 +113,12 @@ To point the React app at the new API, run `VITE_BACKEND=server` with the Vite p
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANGUAGE` | no | server-wide WhatsApp |
 | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | with webhooks | webhook verification |
 | `SMS_API_KEY`, `SMS_SENDER_ID`, `SMS_GATEWAY` | no | server-wide SMS |
-| `TRIAL_DAYS` | no | free trial for new companies (default 14) |
-| `APP_URL` | for online payment | the app's public address, used for the gateway's return URL |
-| `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_SANDBOX` | for online payment | SSLCommerz store; sandbox unless `0` |
-| `BILLING_TEST_PAYMENTS` | no | `1` simulates online payments when no gateway is set |
-| `BILLING_BKASH_NUMBER`, `BILLING_NAGAD_NUMBER`, `BILLING_BANK_DETAILS` | no | shown to customers who pay by hand |
-| `ANTHROPIC_API_KEY` | no | turns on the AI assistant (Claude); without it the built-in answerer is used |
+| `TRIAL_DAYS` | no | trial length recorded for new companies (default 14); nothing is blocked when it ends |
+| `APP_URL` | only for the unused online payment | the app's public address, used for the gateway's return URL |
+| `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_SANDBOX` | no (unused now) | SSLCommerz store; sandbox unless `0` |
+| `BILLING_TEST_PAYMENTS` | no (unused now) | `1` simulates online payments when no gateway is set |
+| `BILLING_BKASH_NUMBER`, `BILLING_NAGAD_NUMBER`, `BILLING_BANK_DETAILS` | no (unused now) | shown to customers who pay by hand |
+| `ANTHROPIC_API_KEY` | no | turns on the "Ask" assistant (Claude); without it the built-in answerer is used |
 | `WORKER_SCHEDULER` | worker | `1` on exactly one worker |
 | `LOG_LEVEL` | no | `info` |
 | `SENTRY_DSN` | no | error reporting |

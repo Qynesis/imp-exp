@@ -3,12 +3,14 @@ import {
   type CustomsProcedure, type CustomValues, type Direction, type Incoterm, type TradePayment, type TransportMode, moneySymbol } from '@shared/domain'
 import { CustomFields } from '@/components/CustomFields'
 import { go } from '@/core/router'
+import { afterCreate } from '@/core/store/created'
 import { useBooks } from '@/core/store/context'
 import { Field, FormSheet, Segmented, useForm, useToast } from '@/ui'
 
 /** A new import or export: goods, terms, transport and payment in one go. `productId` starts an import of that item. */
 export function NewShipmentSheet({ productId }: { productId?: string } = {}) {
-  const { db, act } = useBooks()
+  const books = useBooks()
+  const { db, act } = books
   const toast = useToast()
   const [v, set, bind, nbind] = useForm({
     direction: 'import' as Direction, supplier: '', country: '', productId: productId || activeProducts(db)[0]?.id || '', productName: '', qty: '', unit: 'pcs',
@@ -44,7 +46,7 @@ export function NewShipmentSheet({ productId }: { productId?: string } = {}) {
       note={exp
         ? 'Stock leaves the warehouse when it is marked shipped; proceeds reach the cashbook when money is received.'
         : 'The invoice value leaves the cashbook on the LC (or payment) date. Add freight, bank, port and C&F costs as they come; record duty from the Duty and tax tab.'}
-      onSubmit={() => {
+      onSubmit={async () => {
         if (!product && !v.productName.trim()) return 'Say what is being shipped.'
         if (num(v.qty) <= 0) return 'Enter the quantity.'
         if (num(v.usd) <= 0 || num(v.rate) <= 0) return `Enter the invoice value in ${v.currency} and the exchange rate.`
@@ -64,9 +66,12 @@ export function NewShipmentSheet({ productId }: { productId?: string } = {}) {
           customs: { hsCode: v.hsCode.trim(), port: exp ? v.loadPort.trim() : v.dischargePort.trim(), stages: {}, docs: {}, rates: !exp && preset ? preset.rates : {} },
         })
         if (why) return why
-        toast(`Shipment ${id} saved`)
+        // wait for the server: it numbers the shipment itself, so open the number it gave
+        const saved = await afterCreate(books, 'imports', id)
+        if (saved.why) return saved.why
+        toast(`Shipment ${saved.id} saved`)
         // stay in the section the shipment was started from
-        go((location.hash.startsWith('#/trade') ? 'trade/' : 'imports/') + id)
+        go((location.hash.startsWith('#/trade') ? 'trade/' : 'imports/') + saved.id)
       }}>
       <div className="field wide">
         <Segmented<Direction> label="Import or export" value={v.direction} onChange={setDir} options={[{ value: 'import', label: 'Import (we buy from abroad)' }, { value: 'export', label: 'Export (we sell abroad)' }]} />

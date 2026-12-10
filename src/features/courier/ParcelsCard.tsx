@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { byId, fshort, tk, todayISO, type CourierProvider } from '@shared/domain'
+import { byId, fshort, tk, type CourierProvider } from '@shared/domain'
 import { courierLabel } from '@shared/courier'
 import { PhoneLink } from '@/components/PhoneLink'
+import { ApiError } from '@/core/api/client'
 import { useBooks } from '@/core/store/context'
 import { Button, Card, DataTable, Pill, Segmented, useSheets, useToast, SearchBox } from '@/ui'
 import { isDone } from './parcelTone'
@@ -13,7 +14,7 @@ type Show = 'open' | 'done' | 'all'
 
 /** Every courier parcel, filtered by state and courier, with a button to fetch the latest status of those still out. */
 export function ParcelsCard() {
-  const { db, act } = useBooks()
+  const { db, call } = useBooks()
   const sheets = useSheets()
   const toast = useToast()
   const { refresh } = useCourier()
@@ -28,20 +29,32 @@ export function ParcelsCard() {
     (show === 'all' || (show === 'done') === isDone(p.status)) && (!courier || p.provider === courier) &&
     (!needle || `${p.consignmentId} ${p.trackingCode} ${p.invoiceId} ${p.reference || ''} ${p.recipientName} ${p.phone}`.toLowerCase().includes(needle)))
 
+  /** One request: the server asks the couriers about every parcel still on its way (older servers: one by one). */
   const refreshAll = async () => {
     setBusy(true)
-    let ok = 0
-    let failed = ''
-    for (const p of all.filter((x) => !isDone(x.status) && x.provider !== 'manual')) {
-      try {
-        await refresh(p.id)
-        ok++
-      } catch (e) {
-        failed = e instanceof Error ? e.message : 'failed'
+    try {
+      const r = await call<{ checked: number; changed: number; failed: { consignmentId: string; error: string }[] }>('POST', 'parcels/refresh')
+      const f = r.failed[0]
+      toast(`Checked ${r.checked}, ${r.changed} changed${f ? `. ${r.failed.length} failed: ${f.consignmentId} – ${f.error}` : ''}`)
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 404) {
+        toast(e instanceof Error ? e.message : 'Could not update the parcels.')
+        return
       }
+      let ok = 0
+      let failed = ''
+      for (const p of all.filter((x) => !isDone(x.status) && x.provider !== 'manual')) {
+        try {
+          await refresh(p.id)
+          ok++
+        } catch (x) {
+          failed = x instanceof Error ? x.message : 'failed'
+        }
+      }
+      toast(failed ? `Updated ${ok}. ${failed}` : `Updated ${ok} parcel${ok === 1 ? '' : 's'}`)
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
-    toast(failed ? `Updated ${ok}. ${failed}` : `Updated ${ok} parcel${ok === 1 ? '' : 's'}`)
   }
 
   return (
@@ -61,14 +74,6 @@ export function ParcelsCard() {
           <SearchBox value={q} onChange={setQ} placeholder="Consignment, invoice, name or phone" label="Search parcels" />
         </div>
       </div>
-      {!all.length && (
-        <div className="card-body pt0">
-          <div className="next-step">
-            <span>No parcels yet. Load sample parcels to see how booking, tracking and cash collection look.</span>
-            <Button size="sm" icon="parcel" className="edit-only" onClick={() => { act('loadSampleParcels', { today: todayISO() }); toast('Sample parcels loaded, test mode on') }}>Load sample parcels</Button>
-          </div>
-        </div>
-      )}
       <DataTable pageSize={25} rows={rows} rowKey={(p) => p.id} onRow={(p) => sheets.open(ParcelDetailSheet, { parcelId: p.id })}
         empty={all.length ? 'No parcels here.' : 'No parcels yet. Use Book a parcel, or Book courier on an invoice.'}
         columns={[

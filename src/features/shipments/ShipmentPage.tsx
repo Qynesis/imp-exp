@@ -152,7 +152,7 @@ export function ShipmentPage({ shipment: s }: { shipment: Shipment }) {
                   <span className="track-dot" />
                   <div><b>{e.text}</b><small className="t-muted">{fdate(e.date)}{e.place ? ` · ${e.place}` : ''}</small></div>
                   {canEdit && <button type="button" className="icon-btn" aria-label="Edit update" onClick={() => sheets.open(EditTrackSheet, { importId: s.id, eventId: e.id })}><Icon name="edit" size={14} /></button>}
-                  {canEdit && <button type="button" className="icon-btn" aria-label="Remove update" onClick={() => act('removeTrackEvent', { importId: s.id, eventId: e.id })}><Icon name="trash" size={14} /></button>}
+                  {canEdit && <button type="button" className="icon-btn" aria-label="Remove update" onClick={async () => { if (await confirm({ title: 'Delete this tracking update?', message: `“${e.text}” is taken off the shipment's timeline.`, confirmLabel: 'Delete', destructive: true })) act('removeTrackEvent', { importId: s.id, eventId: e.id }) }}><Icon name="trash" size={14} /></button>}
                 </li>
               ))}
               {!t.events.length && <li className="t-muted">No updates yet. Add sailing, transhipment, arrival and release as they happen.</li>}

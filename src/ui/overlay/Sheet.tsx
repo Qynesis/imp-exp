@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '../Button'
 import { cls } from '../cls'
 import { Icon } from '../Icon'
 import { useSheetItem } from './context'
+import { StoreContext } from '@/core/store/context'
 
 const DESKTOP = 720
 const DISMISS_PX = 110
@@ -102,6 +103,8 @@ interface FormSheetProps {
 /** A sheet holding one form, with Cancel and a submit button. */
 export function FormSheet({ title, crumb, note, submit, onSubmit, children, wide, busyLabel }: FormSheetProps) {
   const { close } = useSheetItem()
+  // the books store, when the sheet is inside one: a change made by the form is confirmed before closing
+  const books = useContext(StoreContext)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const errRef = useRef<HTMLDivElement>(null)
@@ -116,9 +119,17 @@ export function FormSheet({ title, crumb, note, submit, onSubmit, children, wide
     setErr('')
     setBusy(true)
     try {
-      const problem = await onSubmit()
+      const mark = books?.refusalMark?.() ?? 0
+      const problem = (await onSubmit()) || books?.refusedSince?.(mark) || ''
+      if (typeof problem === 'string' && problem) {
+        setBusy(false)
+        return fail(problem)
+      }
+      // wait for the server's answer, so "saved" means saved – and a refusal shows here, with the form
+      // still filled in. Without a connection the change is held (and kept across a reload): close.
+      const refused = books?.saveNow ? await books.saveNow() : null
       setBusy(false)
-      if (typeof problem === 'string' && problem) fail(problem)
+      if (refused) fail(refused)
       else close()
     } catch (x) {
       // never leave the person with a frozen form: say what went wrong and keep what they typed

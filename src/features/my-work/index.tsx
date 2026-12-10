@@ -1,5 +1,6 @@
 import { byId, fdate, leaveList, postingOf, todayISO } from '@shared/domain'
 import { PageHead } from '@/components/PageHead'
+import { useSession } from '@/core/backend'
 import { useBooks } from '@/core/store/context'
 import { EmployeeProfileView } from '@/features/employees/EmployeeProfileView'
 import { CheckInCard } from './CheckInCard'
@@ -11,9 +12,18 @@ import { Button, Card, Empty, useSheets } from '@/ui'
 export default function MyWorkPage() {
   const { db, session } = useBooks()
   const sheets = useSheets()
+  const { user } = useSession()
   const me = byId(db.users, session.userId)
-  const e = byId(db.employees, me?.employeeId)
-  if (!e) return <Empty>Your login is not linked to an employee yet. Ask the admin to link it in Settings → Users.</Empty>
+  // GET /me says who this login belongs to; the books may not list the login itself
+  const employeeId = me?.employeeId || user?.employeeId || ''
+  const e = byId(db.employees, employeeId)
+  if (!employeeId) return (
+    <>
+      <PageHead title="My work" sub="Your own attendance, leave, reports, sales and pay." />
+      <Empty>Your login is not linked to your employee record yet, so there is nothing to show here. Ask the Superadmin to link it (Administration → People, or Employees → your profile).</Empty>
+    </>
+  )
+  if (!e) return <Empty>Your employee record could not be found. It may have been removed; ask the Superadmin to check your login under Administration → People.</Empty>
   const waiting = leaveList(db, { employeeId: e.id, pending: true })
   const post = postingOf(db, e)
   const hour = new Date().getHours()

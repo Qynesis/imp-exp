@@ -563,9 +563,39 @@ export interface InvoiceLine {
   unit?: string
   cost?: number
 }
+/**
+ * draft     – being written, nobody else acts on it
+ * pending   – sent for approval by someone without the right to approve; waits for an admin
+ * declined  – an admin sent it back with a reason; it can be changed and sent again, or deleted
+ * final     – approved (or made final by an admin): numbered, owed by the dealer, waits in Delivery.
+ *             Stock still moves only when the warehouse delivers.
+ * Only final bills count anywhere (sales, dues, cash, tax, stock reservations).
+ */
+export type InvoiceStatus = 'draft' | 'pending' | 'declined' | 'final'
+/** Costs the company carries on a sale – on the office copy only, never on the customer's copy. */
+export type OfficeCostKind = 'transport' | 'cod' | 'loading' | 'packing' | 'other'
+export interface OfficeCost {
+  kind: OfficeCostKind
+  /** what it was, e.g. "Truck fare to Agrabad" (the kind's name when empty) */
+  label?: string
+  amount: number
+  /** how the company pays it: Cash, Bank, bKash … or "Courier deduction" when the courier keeps it from the COD */
+  method: string
+}
+/** Who sent the bill for approval, and who approved or declined it. Names come from the server. */
+export interface InvoiceApproval {
+  submittedBy?: string
+  submittedByName?: string
+  submittedOn?: ISODate
+  decidedBy?: string
+  decidedByName?: string
+  decidedOn?: ISODate
+  /** the reason when declined, a note when approved */
+  note?: string
+}
 export interface Invoice extends Dated {
   id: string
-  status: 'draft' | 'final'
+  status: InvoiceStatus
   dealerId: string
   soldBy: string
   terms: DealerTerms
@@ -584,6 +614,11 @@ export interface Invoice extends Dated {
   sample?: boolean
   /** VAT, GST or sales tax on this bill. Missing in bills made before taxes were added. */
   taxes?: InvoiceTax[]
+  /** Company-borne costs of this sale (transport fare, COD charge…). Office copy only; posted as expenses when final. */
+  officeCosts?: OfficeCost[]
+  /** A note for the office copy only. */
+  officeNote?: string
+  approval?: InvoiceApproval
 }
 
 /* ---------- delivery, returns, estimates to dealers ---------- */
@@ -697,6 +732,8 @@ export interface Expense extends Dated {
   method: string
   /** Set on transport costs: which vehicle, trip or hired transporter the money went to. */
   transport?: TransportLink
+  /** Set on a sale's office cost (transport fare, COD charge…): the bill it belongs to. */
+  invoiceId?: string
   attachments?: Attachment[]
 }
 

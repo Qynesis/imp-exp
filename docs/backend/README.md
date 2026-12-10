@@ -7,7 +7,7 @@ This folder explains how to build the production backend for Star Bangla Trading
 |---|---|
 | `shared/domain/types.ts` | The data model: `Db` and every record in it |
 | `shared/domain/actions.ts` | Every change a person can make, with its rules and refusals |
-| `shared/domain/calc/*` | Derived numbers: dealer dues, stock reserved for deliveries, P&L, cashbook |
+| `shared/domain/calc/*` | Derived numbers: dealer dues, stock reserved for deliveries, P&L, cashbook, business insights and the sales forecast |
 | `shared/domain/permissions.ts` | Screens, access levels, default roles, inherited access |
 | `shared/api/contract.ts` and `shared/api/core.ts` | The HTTP API the frontend calls today |
 | `shared/courier/`, `shared/messaging/` | Steadfast, Pathao, RedX, WhatsApp Cloud API and SMS gateways |
@@ -23,6 +23,16 @@ whole. That works for small companies, but it has limits:
 The new backend stores each record as a proper relational row. Every change becomes a transactional
 **command** that the server checks before saving.
 
+## What changed recently (November 2026)
+
+- **Receiving needs confirmation**: supplier bills wait as *pending* until an admin or someone with
+  Warehouse edit access confirms the goods in (04 §4.24, 05 §5.4). Factory receipts need the same access.
+- **Steps are confirmed with a note**, in date order; warehouses have admin-set codes (04 §4.23).
+- **Garments and textiles** business type (extra item and shipment fields, export documents).
+- **No subscription enforcement**: the in-app Subscription screen and the read-only lock were removed;
+  saving is never blocked by a plan (04 §4.14). Enterprise "Contact us" enquiries remain.
+- **Business insights simplified** to five tabs; the AI analyst was removed. The "Ask" assistant stays.
+
 ## Documents
 
 | # | Document | Read it when you… |
@@ -30,11 +40,16 @@ The new backend stores each record as a proper relational row. Every change beco
 | 1 | [Architecture](01-architecture.md) | set up the NestJS project: modules, layers, tenancy, request flow, folder layout |
 | 2 | [Database and Prisma schema](02-database-prisma.md) | create the database: full `schema.prisma`, indexes, constraints, row-level security |
 | 3 | [API](03-api.md) | write controllers: the compatibility API, the command API, REST resources, DTOs, errors |
-| 4 | [Business rules](04-business-rules.md) | write services: stock, delivery, returns, dues, factory orders, landed cost, transport |
+| 4 | [Business rules](04-business-rules.md) | write services: stock, delivery, returns, dues, factory orders, landed cost, transport, step confirmation (4.23), warehouse receiving (4.24), business insights (4.25) |
 | 5 | [Auth and security](05-auth-security.md) | do sign-in, sessions, roles, platform owner, secrets, rate limits, audit |
 | 6 | [Integrations and jobs](06-integrations.md) | connect courier and messaging providers, queues, scheduled reminders, webhooks |
 | 7 | [Testing and deployment](07-testing-deployment.md) | write tests, Docker, CI, environment variables, backups, monitoring |
 | 8 | [Migration plan](08-migration-plan.md) | move existing JSON books into the tables and switch the frontend over |
+| 9 | [API reference](09-api-reference.md) | **generated** – every route of exin-be: who may call it, every body and query field, the app hook, and which have a screen |
+| 10 | [Feature functions](10-feature-functions.md) | **generated** (`npm run gen:features`) – every function of every feature (all 37 screens and shared parts) → the route it calls, its access rule and its request schema; the routes no screen calls and why. Fails when a screen does something no route serves |
+| 11 | [Bill approval and copies](11-invoice-approval.md) | dealer bills: draft → waiting for approval → approved (final) or declined; office copy with the company's costs (booked as expenses on approval) and customer copy; edit and delete before approval; stock moves only on warehouse delivery |
+| 12 | [Deleting](12-deletes.md) | every delete the app offers, its route and rule; every delete asks "Delete …?" (Delete / Cancel) first – `npm run test:deletes`; the planned DELETE `/factory-orders/:id` |
+| 13 | [My work](13-my-work.md) | My work for every login except the Superadmin; only the Superadmin links logins to employees (admins' too); the backend change: no My work and no PATCH `/me { employeeId }` for the Superadmin |
 
 ## Delivery in three phases
 

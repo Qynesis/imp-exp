@@ -3,6 +3,7 @@ import { byId, DAY_STATUS, daysBetween, PLACE_KINDS, postingOf, transferRows, ty
 import { ColumnChart } from '@/components/charts/ColumnChart'
 import { CustomView } from '@/components/CustomFields'
 import { PhoneLink } from '@/components/PhoneLink'
+import { errorMessage } from '@/core/backend'
 import { useBooks } from '@/core/store/context'
 import { Button, DataTable, Icon, Pill, Progress, Segmented, useConfirm, useSheets, useToast, type IconName } from '@/ui'
 import { LeaveBalanceTiles, LeaveDecisionSheet, LeaveRequestSheet } from './sheets/LeaveSheets'
@@ -22,6 +23,7 @@ export function EmployeeProfileView({ employeeId, self, onRemoveEvent }: { emplo
   const confirm = useConfirm()
   const toast = useToast()
   const [tab, setTab] = useState<Tab>('work')
+  const [withdrawing, setWithdrawing] = useState('')
   if (!db.employees.some((e) => e.id === employeeId)) return null
   const p = employeeProfile(db, employeeId)
   const e = p.employee
@@ -193,10 +195,11 @@ export function EmployeeProfileView({ employeeId, self, onRemoveEvent }: { emplo
               { label: 'Reason', render: (r) => <span className="t-muted">{r.reason}</span> },
               { label: 'Status', render: (r) => <span className="two-line"><Pill tone={LEAVE_TONE[r.status]}>{LEAVE_STATUS[r.status]}</Pill>{r.answer && <small className="t-muted">“{r.answer}”{r.decidedBy ? ` — ${r.decidedBy}` : ''}</small>}</span> },
               ...(self ? [{ label: '', align: 'right' as const, render: (r: (typeof myLeave)[number]) => ((r.status === 'pending' || (r.status === 'approved' && r.from > todayISO())) ? (
-                <Button size="sm" variant="secondary" onClick={async () => {
+                <Button size="sm" variant="secondary" loading={withdrawing === r.id} disabled={!!withdrawing} onClick={async () => {
                   if (!(await confirm({ title: `Withdraw ${r.id}?`, message: r.status === 'approved' ? 'The approved days are taken off the register.' : 'The office will not see this request any more.', confirmLabel: 'Withdraw' }))) return
-                  try { await leave({ op: 'cancel', id: r.id }); toast('Request withdrawn') } catch (x) { toast((x as Error).message) }
-                }}>Withdraw</Button>
+                  setWithdrawing(r.id)
+                  try { await leave({ op: 'cancel', id: r.id }); toast(`${r.id} withdrawn`) } catch (x) { toast(errorMessage(x, `${r.id} could not be withdrawn. Try again.`)) } finally { setWithdrawing('') }
+                }}>{withdrawing === r.id ? 'Withdrawing…' : 'Withdraw'}</Button>
               ) : null) }] : []),
             ]} />
         </>

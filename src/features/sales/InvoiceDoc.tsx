@@ -1,9 +1,31 @@
 import { byId, fdate, fmt, invSubtotal, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
+import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { Barcode } from '@/components/barcode/Barcode'
+import { OFFICE_COST_LABEL, type InvoiceCopy } from './invoiceCopy'
 
-/** The printable invoice. Used for the live preview, for viewing old invoices and for printing. */
-/** With `estimate`, the same page becomes a price estimate: no payment lines, and how long the prices hold. */
-export function InvoiceDoc({ db, inv, estimate }: { db: Db; inv: Pick<Invoice, 'id' | 'status' | 'date' | 'dealerId' | 'terms' | 'lines' | 'discount' | 'received'> & { taxes?: Invoice['taxes'] }; estimate?: { validUntil: string; note: string } }) {
+type DocInvoice = Pick<Invoice, 'id' | 'status' | 'date' | 'dealerId' | 'terms' | 'lines' | 'discount' | 'received'> & Partial<Pick<Invoice, 'taxes' | 'officeCosts' | 'officeNote' | 'approval' | 'soldBy'>>
+
+const TITLE: Record<Invoice['status'], string> = { draft: 'Draft invoice', pending: 'Invoice – waiting for approval', declined: 'Invoice – declined', final: 'Invoice' }
+
+/** Both copies one after the other (each starts on its own page when printed). */
+export function InvoiceCopies({ db, inv }: { db: Db; inv: DocInvoice }) {
+  return (
+    <>
+      <InvoiceDoc db={db} inv={inv} copy="customer" />
+      <InvoiceDoc db={db} inv={inv} copy="office" />
+    </>
+  )
+}
+
+/**
+ * The printable invoice: the live preview, old invoices and printing.
+ *   copy="customer"  what the dealer gets: goods, prices, discount, tax, total, paid, due
+ *   copy="office"    the same plus the company's own costs of this sale (transport fare, COD charge…),
+ *                    what is left after them, the office note and who made / approved the bill.
+ *                    Only these office costs reach the company's accounts (as expenses).
+ * With `estimate`, the page becomes a price estimate: no payment lines, and how long the prices hold.
+ */
+export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoice; estimate?: { validUntil: string; note: string }; copy?: InvoiceCopy }) {
   const dealer = byId(db.dealers, inv.dealerId)
   const co = db.company
   const total = invTotal(inv)
@@ -15,7 +37,7 @@ export function InvoiceDoc({ db, inv, estimate }: { db: Db; inv: Pick<Invoice, '
     <div className="invoice">
       <div className="inv-top">
         <div className="inv-brand">
-          {co.logo && <img className="inv-logo" src={co.logo} alt="" />}
+          <img className="inv-logo" src={companyLogo(co)} alt={co.name || COMPANY_NAME} />
           <div>
             <div className="inv-co">{co.name || 'Your company'}</div>
             {contact && <div className="inv-muted">{contact}</div>}
@@ -23,7 +45,8 @@ export function InvoiceDoc({ db, inv, estimate }: { db: Db; inv: Pick<Invoice, '
           </div>
         </div>
         <div className="inv-right">
-          <div className="inv-title">{estimate ? 'Estimate' : inv.status === 'draft' ? 'Draft invoice' : 'Invoice'}</div>
+          {copy && !estimate && <div className={`inv-copy ${copy}`}>{copy === 'office' ? 'Office copy' : 'Customer copy'}</div>}
+          <div className="inv-title">{estimate ? 'Estimate' : TITLE[inv.status]}</div>
           <div className="inv-muted">{inv.id} · {fdate(inv.date)}</div>
           {inv.status === 'final' && !estimate && <Barcode className="inv-barcode" value={inv.id} height={30} />}
         </div>
@@ -66,11 +89,46 @@ export function InvoiceDoc({ db, inv, estimate }: { db: Db; inv: Pick<Invoice, '
         {!estimate && <div><span>Paid</span><span>{tk(received)}</span></div>}
         {!estimate && <div className="strong"><span>Due</span><span>{tk(total - received)}</span></div>}
       </div>
+      {copy === 'office' && !estimate && <OfficePart db={db} inv={inv} total={total} />}
       {estimate && <p className="inv-note">{estimate.validUntil ? `Prices hold until ${fdate(estimate.validUntil)}. ` : ''}{estimate.note} Please confirm and we will send the bill.</p>}
-      {co.invoiceNote && <p className="inv-note">{co.invoiceNote}</p>}
+      {co.invoiceNote && copy !== 'office' && <p className="inv-note">{co.invoiceNote}</p>}
       <div className="inv-sign">
         <span>Received by</span>
         <span>Authorised signature</span>
+      </div>
+    </div>
+  )
+}
+
+/** Office copy only: the company's costs of this sale, what is left after them, the note and the approval. */
+function OfficePart({ db, inv, total }: { db: Db; inv: DocInvoice; total: number }) {
+  const costs = inv.officeCosts ?? []
+  const spent = costs.reduce((s, c) => s + c.amount, 0)
+  const a = inv.approval
+  const seller = byId(db.employees, inv.soldBy)
+  return (
+    <div className="inv-office">
+      <div className="inv-muted">For the office – the customer does not see this part</div>
+      <table className="inv-lines">
+        <thead><tr><th>Company cost of this sale</th><th>Paid by</th><th className="r">Amount</th></tr></thead>
+        <tbody>
+          {costs.map((c, i) => (
+            <tr key={i}><td>{OFFICE_COST_LABEL[c.kind]}{c.label ? ` · ${c.label}` : ''}</td><td>{c.method}</td><td className="r">{fmt(c.amount)}</td></tr>
+          ))}
+          {!costs.length && <tr><td colSpan={3} className="inv-muted">No company costs on this bill</td></tr>}
+        </tbody>
+      </table>
+      <div className="inv-sum">
+        <div><span>Bill total</span><span>{tk(total)}</span></div>
+        <div><span>Company costs</span><span>− {tk(spent)}</span></div>
+        <div className="strong"><span>Left after company costs</span><span>{tk(total - spent)}</span></div>
+      </div>
+      {inv.officeNote && <p className="inv-note"><b>Office note:</b> {inv.officeNote}</p>}
+      <div className="inv-muted">
+        {seller ? `Sold by ${seller.name}. ` : ''}
+        {a?.submittedByName || a?.submittedOn ? `Sent for approval${a.submittedByName ? ` by ${a.submittedByName}` : ''}${a.submittedOn ? ` on ${fdate(a.submittedOn)}` : ''}. ` : ''}
+        {inv.status === 'final' && (a?.decidedByName || a?.decidedOn) ? `Approved${a.decidedByName ? ` by ${a.decidedByName}` : ''}${a.decidedOn ? ` on ${fdate(a.decidedOn)}` : ''}${a.note ? ` – ${a.note}` : ''}.` : ''}
+        {inv.status === 'declined' && a?.note ? `Declined: ${a.note}` : ''}
       </div>
     </div>
   )

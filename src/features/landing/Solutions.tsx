@@ -137,7 +137,7 @@ export function PhotoMarquee() {
   )
   return (
     <section className="px-section px-marquee-wrap" aria-label="Photos from ports, warehouses and shops">
-      <SectionHead kicker="Where Qyndms works" title="Ports, godowns, warehouses and shop shelves" />
+      <SectionHead kicker="Where it works" title="Ports, godowns, warehouses and shop shelves" />
       {row(STRIP_A, 'left')}
       {row(STRIP_B, 'right')}
     </section>

@@ -1,18 +1,28 @@
 import { useMemo, useState } from 'react'
-import { addDays, availableQty, invTaxLines, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type SalesQuote } from '@shared/domain'
+import { addDays, availableQty, isAdmin, invTaxLines, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type OfficeCost, type OfficeCostKind, type SalesQuote } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { PageHead } from '@/components/PageHead'
 import { ScanBox } from '@/components/barcode/ScanBox'
 import { useBooks } from '@/core/store/context'
 import { Button, Card, cls, DataTable, Field, Icon, Pill, Segmented, useConfirm, usePrint, useSheets, useToast, SearchBox } from '@/ui'
 import { parcelDefaults, useCourier } from '@/features/courier/useCourier'
-import { InvoiceDoc } from './InvoiceDoc'
+import { go } from '@/core/router'
+import { InvoiceCopies, InvoiceDoc } from './InvoiceDoc'
+import { OFFICE_COST_LABEL, type InvoiceCopy } from './invoiceCopy'
 import { InvoiceStatus } from './InvoiceStatus'
 import { InvoiceLineSheet } from './sheets/InvoiceLineSheet'
 import { useMessaging, vars } from '@/features/messages/useMessaging'
 import { QUOTE_TEXT, QUOTE_TONE } from './quoteStatus'
 import { QuoteSheet } from './sheets/QuoteSheet'
 import { ViewInvoiceSheet } from './sheets/ViewInvoiceSheet'
+
+interface CostDraft {
+  kind: OfficeCostKind
+  label: string
+  amount: string
+  method: string
+}
+const COST_METHODS = ['Cash', 'Bank', 'bKash', 'Nagad', 'Rocket', 'Courier deduction']
 
 interface LineDraft {
   productId: string
@@ -36,6 +46,12 @@ interface Draft {
   /** Tax rates ticked for this bill, and whether the prices already include them. */
   taxIds: string[]
   taxInclusive: boolean
+  /** company-borne costs of the sale – office copy only */
+  costs: CostDraft[]
+  officeNote: string
+  /** the bill being changed is waiting for approval or was declined */
+  status?: Invoice['status']
+  declined?: string
 }
 
 /** The company's default sales taxes for a new bill. */
@@ -47,24 +63,32 @@ const defaultTaxes = (db: Db) => {
 
 const blank = (db: Db, dealerId?: string): Draft => {
   const d = byId(db.dealers, dealerId) || db.dealers[0]
-  return { ...defaultTaxes(db), draftId: '', dealerId: d?.id || '', soldBy: d?.salesId || '', date: todayISO(), terms: d?.terms === 'cod' ? 'cod' : 'credit', lines: [], discount: '', received: '', method: 'Cash' }
+  return { ...defaultTaxes(db), draftId: '', dealerId: d?.id || '', soldBy: d?.salesId || '', date: todayISO(), terms: d?.terms === 'cod' ? 'cod' : 'credit', lines: [], discount: '', received: '', method: 'Cash', costs: [], officeNote: '' }
 }
 const fromInvoice = (inv: Invoice): Draft => ({
   taxIds: (inv.taxes || []).map((t) => t.rateId || '').filter(Boolean), taxInclusive: !!inv.taxes?.some((t) => t.inclusive),
   draftId: inv.id, dealerId: inv.dealerId, soldBy: inv.soldBy, date: inv.date, terms: inv.terms, method: inv.method || 'Cash',
   lines: inv.lines.map((l) => ({ productId: l.productId, qty: String(l.qty), price: String(l.price) })),
   discount: String(inv.discount || ''), received: String(inv.received || ''),
+  costs: (inv.officeCosts ?? []).map((c) => ({ kind: c.kind, label: c.label ?? '', amount: String(c.amount), method: c.method })), officeNote: inv.officeNote ?? '',
+  status: inv.status, declined: inv.status === 'declined' ? inv.approval?.note : undefined,
 })
 
 const fromQuote = (db: Db, q: SalesQuote): Draft => ({
   ...defaultTaxes(db),
   draftId: '', dealerId: q.dealerId, soldBy: q.soldBy, date: todayISO(), terms: q.terms, method: 'Cash', quoteId: q.id, validUntil: q.validUntil, note: q.note,
   lines: q.lines.map((l) => ({ productId: l.productId, qty: String(l.qty), price: String(l.price) })), discount: String(q.discount || ''), received: '',
+  costs: [], officeNote: '',
 })
 
-/** #/sell, #/sell/new/<dealer id> to start an invoice for one dealer, #/sell/quote/<estimate id> to bill an estimate. */
+/**
+ * #/sell, #/sell/new/<dealer id> to start an invoice for one dealer, #/sell/quote/<estimate id> to bill
+ * an estimate, #/sell/edit/<bill id> to change a bill that is not final yet (draft, waiting, declined).
+ * Admins make bills final ("Approve and print"); everyone else sends them for approval.
+ */
 export default function SellPage({ params }: FeatureRouteProps) {
-  const { db, act } = useBooks()
+  const { db, act, session } = useBooks()
+  const approver = isAdmin(db, session.userId)
   const courier = useCourier()
   const sheets = useSheets()
   const toast = useToast()
@@ -72,6 +96,8 @@ export default function SellPage({ params }: FeatureRouteProps) {
   const print = usePrint()
   const msg = useMessaging()
   const [f, setF] = useState<Draft>(() => {
+    const editing = params[0] === 'edit' ? byId(db.invoices, params[1]) : undefined
+    if (editing && editing.status !== 'final') return fromInvoice(editing)
     const q = params[0] === 'quote' ? byId(db.quotes || [], params[1]) : undefined
     return q && q.status !== 'invoiced' ? fromQuote(db, q) : blank(db, params[0] === 'new' ? params[1] : undefined)
   })
@@ -92,6 +118,12 @@ export default function SellPage({ params }: FeatureRouteProps) {
     taxes: f.taxIds.map((id) => byId(db.taxRates || [], id)).filter((r) => !!r).map((r) => ({ rateId: r.id, name: r.name, kind: r.kind, rate: r.rate, inclusive: f.taxInclusive })),
   }
   if (!data.taxes?.length) delete data.taxes
+  const officeCosts: OfficeCost[] = f.costs.filter((c) => num(c.amount) > 0).map((c) => ({ kind: c.kind, label: c.label.trim() || undefined, amount: num(c.amount), method: c.method }))
+  if (officeCosts.length) data.officeCosts = officeCosts
+  if (f.officeNote.trim()) data.officeNote = f.officeNote.trim()
+  const officeTotal = officeCosts.reduce((s, c) => s + c.amount, 0)
+  const [previewCopy, setPreviewCopy] = useState<InvoiceCopy>('customer')
+  const setCost = (i: number, patch: Partial<CostDraft>) => set({ costs: f.costs.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
   const subtotal = data.lines.reduce((s, l) => s + l.qty * l.price, 0)
   const taxLines = invTaxLines(data)
   const total = invTotal(data)
@@ -122,6 +154,10 @@ export default function SellPage({ params }: FeatureRouteProps) {
     if (data.discount < 0 || subtotal - data.discount <= 0) return 'The discount cannot be more than the subtotal.'
     if (data.received < 0 || data.received > total) return 'Received now cannot be more than the invoice total.'
     if (final && f.terms === 'credit' && dealer.terms === 'cod' && due > 0) return `${dealer.name} is cash on delivery only. Take the full amount or change the dealer’s terms.`
+    for (const c of f.costs) {
+      if (!c.amount.trim() && !c.label.trim()) continue
+      if (!(num(c.amount) > 0)) return `Enter the amount for the company cost “${c.label || OFFICE_COST_LABEL[c.kind]}”, or remove it.`
+    }
     return ''
   }
 
@@ -142,10 +178,22 @@ export default function SellPage({ params }: FeatureRouteProps) {
     const problem = check(false)
     if (problem) return setErr(problem)
     act('saveInvoice', { id: f.draftId, data, final: false })
-    toast('Draft saved')
+    toast(f.status === 'pending' ? 'Saved as a draft – it no longer waits for approval' : 'Draft saved')
     setF(blank(db, f.dealerId))
+    if (params[0] === 'edit') go('sell')
+  }
+  /** Not an admin: the bill waits for an admin to approve or decline it; nothing is billed yet. */
+  const submit = () => {
+    const problem = check(true)
+    if (problem) return setErr(problem)
+    const why = act('saveInvoice', { id: f.draftId, data, final: false, submit: true, quoteId: f.quoteId })
+    if (why) return setErr(why)
+    toast(f.status === 'declined' ? 'Sent for approval again' : 'Sent for approval. An admin approves it, then it waits in Delivery for the warehouse.')
+    setF(blank(db, f.dealerId))
+    if (params[0] === 'edit') go('sell')
   }
   const finalize = async () => {
+    if (!approver) return submit()
     const problem = check(true)
     if (problem) return setErr(problem)
     if (overLimit && dealer) {
@@ -161,8 +209,10 @@ export default function SellPage({ params }: FeatureRouteProps) {
     // the bill message, when set to go by itself; the new bill's due is not in the ledger yet
     void msg.auto('invoice', data.dealerId, vars.invoice(db, { ...preview, ts: 0 }, total - data.received), nextId)
     setDeliverNow(false)
-    print(<InvoiceDoc db={db} inv={preview} />)
+    // two pages: the dealer's copy and the office copy with the company's costs
+    print(<InvoiceCopies db={db} inv={preview} />)
     setF(blank(db, f.dealerId))
+    if (params[0] === 'edit') go('sell')
     // dealers who take courier delivery get their parcel booked straight away
     const saved = { ...preview, id: nextId, status: 'final' as const, ts: 0 }
     if (db.company.courier?.autoBook && dealer?.courier && db.company.courier.provider !== 'manual') {
@@ -179,15 +229,13 @@ export default function SellPage({ params }: FeatureRouteProps) {
   // the latest few, or every bill that matches the search
   const recent = useMemo(() => {
     const n = invQ.trim().toLowerCase()
-    const all = [...db.invoices].sort((a, b) => (a.status !== b.status ? (a.status === 'draft' ? -1 : 1) : newestFirst(a, b)))
+    const rank = (s: Invoice['status']) => (s === 'final' ? 1 : 0)
+    const all = [...db.invoices].sort((a, b) => (rank(a.status) !== rank(b.status) ? rank(a.status) - rank(b.status) : newestFirst(a, b)))
     if (!n) return all.slice(0, 8)
     return all.filter((i) => `${i.id} ${byId(db.dealers, i.dealerId)?.name || ''} ${i.status} ${i.date}`.toLowerCase().includes(n))
   }, [db, invQ])
   const openInvoice = (inv: Invoice) => {
-    if (inv.status !== 'draft') return sheets.open(ViewInvoiceSheet, { invoiceId: inv.id })
-    setF(fromInvoice(inv))
-    setErr('')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    sheets.open(ViewInvoiceSheet, { invoiceId: inv.id })
   }
 
   return (
@@ -196,14 +244,16 @@ export default function SellPage({ params }: FeatureRouteProps) {
         <>
           <Button variant="secondary" icon="receipt" onClick={saveEstimate}>{f.quoteId ? 'Update estimate' : 'Save as estimate'}</Button>
           <Button variant="secondary" onClick={saveDraft}>Save draft</Button>
-          <Button onClick={() => void finalize()}>{f.quoteId ? 'Bill this estimate' : 'Save and print invoice'}</Button>
+          <Button icon={approver ? 'check' : 'send'} onClick={() => void finalize()}>{approver ? (f.quoteId ? 'Approve and bill this estimate' : 'Approve and print invoice') : f.status === 'declined' ? 'Send for approval again' : 'Send for approval'}</Button>
         </>
       } />
       <div className="grid-sell edit-only">
         <Card>
           <div className="card-body stack-sm">
             {f.quoteId && <div className="note">Working on estimate <b>{f.quoteId}</b>. Update it and send it again, or bill it once the dealer approves. <button type="button" className="link" onClick={() => setF(blank(db, f.dealerId))}>Start fresh</button></div>}
-            {f.draftId && <div className="note">Continuing a saved draft. <button type="button" className="link" onClick={() => setF(blank(db, f.dealerId))}>Start a new invoice instead</button></div>}
+            {f.draftId && <div className="note">{f.status === 'pending' ? 'Changing a bill that waits for approval.' : f.status === 'declined' ? 'Changing a declined bill.' : 'Continuing a saved draft.'} <button type="button" className="link" onClick={() => { setF(blank(db, f.dealerId)); go('sell') }}>Start a new invoice instead</button></div>}
+            {f.declined && <div className="err" role="status"><b>Declined:</b> {f.declined}. Change what is needed and send it again.</div>}
+            {!approver && <p className="t-muted small tight">Bills you make wait for an admin to approve them. Once approved they go to Delivery, and stock moves when the warehouse delivers.</p>}
             {err && <div className="err" role="alert">{err}</div>}
             <div className="form-grid">
               <label className="field">
@@ -297,7 +347,29 @@ export default function SellPage({ params }: FeatureRouteProps) {
               <div className={`kv strong ${due > 0 ? 't-warn' : ''}`}><span>Due on this invoice</span><span>{tk(due)}</span></div>
             </div>
 
-            <label className="check"><input type="checkbox" checked={deliverNow} onChange={(e) => setDeliverNow(e.target.checked)} /> Goods handed over now (counter sale). Otherwise the bill waits in Delivery and stock moves when the goods go.</label>
+            <div className="office-costs">
+              <div className="field-label">Company costs of this sale <small className="t-muted">– office copy only; the dealer does not see them. They are booked as expenses when the bill is approved.</small></div>
+              {f.costs.map((c, i) => (
+                <div className="line cost-line" key={i}>
+                  <select className="in" value={c.kind} onChange={(e) => setCost(i, { kind: e.target.value as OfficeCostKind })} aria-label="Kind of cost">
+                    {(Object.keys(OFFICE_COST_LABEL) as OfficeCostKind[]).map((k) => <option key={k} value={k}>{OFFICE_COST_LABEL[k]}</option>)}
+                  </select>
+                  <input className="in" value={c.label} onChange={(e) => setCost(i, { label: e.target.value })} placeholder="What, e.g. truck to Agrabad" aria-label="What the cost was" />
+                  <input className="in" inputMode="decimal" value={c.amount} onChange={(e) => setCost(i, { amount: e.target.value })} placeholder="Amount" aria-label="Amount" />
+                  <select className="in" value={c.method} onChange={(e) => setCost(i, { method: e.target.value })} aria-label="Paid by">
+                    {COST_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                  <button type="button" className="icon-btn" aria-label="Remove this cost" onClick={() => set({ costs: f.costs.filter((_, j) => j !== i) })}><Icon name="trash" size={18} /></button>
+                </div>
+              ))}
+              <div className="btn-row tight-row">
+                <Button icon="plus" variant="dashed" size="sm" onClick={() => set({ costs: [...f.costs, { kind: f.terms === 'cod' && !f.costs.some((x) => x.kind === 'cod') ? 'cod' : 'transport', label: '', amount: '', method: 'Cash' }] })}>Add a company cost</Button>
+                {officeTotal > 0 && <span className="t-muted">Company costs {tk(officeTotal)} · left after them {tk(total - officeTotal)}</span>}
+              </div>
+              <Field label="Office note" hint="Only on the office copy" wide><input className="in" value={f.officeNote} onChange={(e) => set({ officeNote: e.target.value })} placeholder="e.g. driver Karim, 2 trips" /></Field>
+            </div>
+
+            <label className="check"><input type="checkbox" checked={deliverNow} disabled={!approver} onChange={(e) => setDeliverNow(e.target.checked)} /> Goods handed over now (counter sale){approver ? '' : ' – only when an admin makes the bill'}. Otherwise the bill waits in Delivery and stock moves when the goods go.</label>
             <div className="form-grid">
               <Field label="Estimate valid until" hint="Used when saved as an estimate"><input className="in" type="date" value={f.validUntil || ''} onChange={(e) => set({ validUntil: e.target.value })} /></Field>
               <Field label="Note on the estimate"><input className="in" value={f.note || ''} onChange={(e) => set({ note: e.target.value })} placeholder="e.g. price includes delivery to Agrabad" /></Field>
@@ -314,9 +386,13 @@ export default function SellPage({ params }: FeatureRouteProps) {
         </Card>
 
         <div className="stack">
-          <div className="invoice-wrap paper"><InvoiceDoc db={db} inv={preview} /></div>
+          <Segmented<InvoiceCopy> label="Preview" value={previewCopy} onChange={setPreviewCopy} options={[{ value: 'customer', label: 'Customer copy' }, { value: 'office', label: 'Office copy' }]} />
+          <div className="invoice-wrap paper"><InvoiceDoc db={db} inv={preview} copy={previewCopy} /></div>
         </div>
       </div>
+
+      {approver && <ApprovalQueue />}
+      {!approver && <SentBack />}
 
       <Card icon="receipt" title="Estimates for dealers" sub="Prices sent for approval. Once a dealer agrees, open the estimate and make the bill.">
         <DataTable pageSize={10} rows={db.quotes || []} rowKey={(q) => q.id} onRow={(q) => sheets.open(QuoteSheet, { quoteId: q.id })}
@@ -337,7 +413,7 @@ export default function SellPage({ params }: FeatureRouteProps) {
           onRow={openInvoice}
           empty="No invoices yet."
           columns={[
-            { label: 'Invoice', primary: true, render: (r) => (r.status === 'draft' ? 'Draft' : <>{r.id}{r.sample && <span className="test-tag">sample</span>}</>) },
+            { label: 'Invoice', primary: true, render: (r) => (r.status !== 'final' ? <span className="t-muted">{r.status === 'draft' ? 'Draft' : r.status === 'pending' ? 'Not numbered yet' : 'Declined'}</span> : <>{r.id}{r.sample && <span className="test-tag">sample</span>}</>) },
             { label: 'Dealer', render: (r) => byId(db.dealers, r.dealerId)?.name },
             { label: 'Date', render: (r) => fdate(r.date) },
             { label: 'Sold by', render: (r) => byId(db.employees, r.soldBy)?.name || 'Office sale' },
@@ -347,5 +423,40 @@ export default function SellPage({ params }: FeatureRouteProps) {
         />
       </Card>
     </>
+  )
+}
+
+/** Admins: every bill waiting for approval, oldest first. Opening one shows Approve and Decline. */
+function ApprovalQueue() {
+  const { db } = useBooks()
+  const sheets = useSheets()
+  const rows = db.invoices.filter((i) => i.status === 'pending').sort((a, b) => (a.date < b.date ? -1 : 1))
+  if (!rows.length) return null
+  return (
+    <Card icon="check" title={`Waiting for your approval (${rows.length})`} sub="Bills made by managers and the warehouse. Approve to bill the dealer and send it to Delivery, or decline with a reason.">
+      <DataTable rows={rows} rowKey={(r) => r.id} onRow={(r) => sheets.open(ViewInvoiceSheet, { invoiceId: r.id })} columns={[
+        { label: 'Dealer', primary: true, render: (r) => <span className="two-line"><b>{byId(db.dealers, r.dealerId)?.name}</b><small>{r.approval?.submittedByName ? `from ${r.approval.submittedByName} · ` : ''}{fdate(r.date)}</small></span> },
+        { label: 'Goods', render: (r) => <span className="t-muted">{r.lines.map((l) => `${fmt(l.qty)} ${byId(db.products, l.productId)?.unit || ''}`).join(', ')}</span> },
+        { label: 'Total', align: 'right', render: (r) => tk(invTotal(r)) },
+        { label: 'Company costs', align: 'right', render: (r) => tk((r.officeCosts ?? []).reduce((s, c) => s + c.amount, 0)) },
+      ]} />
+    </Card>
+  )
+}
+
+/** Everyone else: their declined bills, with the reason, to change and send again. */
+function SentBack() {
+  const { db } = useBooks()
+  const sheets = useSheets()
+  const rows = db.invoices.filter((i) => i.status === 'declined' || i.status === 'pending')
+  if (!rows.length) return null
+  return (
+    <Card icon="send" title="Bills sent for approval" sub="Waiting for an admin, or sent back with a reason. Open one to change it, send it again or delete it.">
+      <DataTable rows={rows} rowKey={(r) => r.id} onRow={(r) => sheets.open(ViewInvoiceSheet, { invoiceId: r.id })} columns={[
+        { label: 'Dealer', primary: true, render: (r) => <span className="two-line"><b>{byId(db.dealers, r.dealerId)?.name}</b><small>{fdate(r.date)}</small></span> },
+        { label: 'Total', align: 'right', render: (r) => tk(invTotal(r)) },
+        { label: 'Status', render: (r) => <span className="two-line"><InvoiceStatus inv={r} due={0} />{r.status === 'declined' && r.approval?.note && <small className="t-muted">{r.approval.note}</small>}</span> },
+      ]} />
+    </Card>
   )
 }

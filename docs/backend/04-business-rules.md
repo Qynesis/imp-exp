@@ -237,13 +237,16 @@ and damaged.
 ## 4.8 Suppliers, imports, exports, customs
 
 - **Purchase**:
-  - Stock goes up and cost = rate.
-  - The `pb` counter is incremented.
-  - `paid > 0` creates a `SupplierPayment` with the note "Paid on purchase".
+  - The bill is owed at once; `paid > 0` creates a `SupplierPayment` with the note "Paid on purchase".
+  - With `pending: true` (the normal case for anyone who cannot receive goods) stock does **not** move
+    until the warehouse confirms it (4.24). Without `pending` (only for an admin or Warehouse edit),
+    stock goes up at once and cost = rate.
+  - A bill number already used for the same supplier is refused. The `pb` counter is incremented.
 - **Supplier ledger**: opening + purchases (qty × rate) − payments. Due dates come from `days`
   (`calc/suppliers.ts`).
 - **Import steps** run `lc → shipped → port → customs → warehouse`.
-  - Setting `warehouse` adds the qty to stock at landed cost.
+  - Each step is confirmed with a date and an optional note, in date order (4.23).
+  - Setting `warehouse` adds the qty to stock at landed cost, into the chosen warehouse.
   - Releasing customs (`markCustomsStage release`) also sets the `customs` step if it is empty.
 - **Export steps** run `contract → ready → customs → shipped → paid`.
   - `shipped` freezes `unitCost` and takes stock out.
@@ -328,16 +331,17 @@ earlier in − out.
 - `openingAccounts` gives bank and wallet opening balances; the rest of `openingCash` is cash in hand.
 - A transfer moves money between two different accounts and never changes the total.
 
-## 4.14 Subscription
+## 4.14 Subscription (no longer enforced)
 
-- A new company gets a `TRIAL_DAYS` trial (default 14). The demo company is `free`.
-- Plans: **Basic** 2,900 Tk a month and **Pro** 5,900 Tk a month, paid for 1, 3, 6 or 12 months at a time (`TERMS`). The amount is monthly × months, with no discount. The server rejects any other number of months.
-- **Enterprise** has no price and cannot be paid online. "Contact us" sends a request (`POST /api/enquiry`): company, name, phone or email, size and needs. Visitors to the public page can send one; if sent from inside the app, the company is attached. Requests are limited to 5 per client per hour, and the newest 500 are kept under `enquiries`. The platform owner sees them on the platform page and marks each as contacted or closed.
-- Payments made under the old quarterly, half-yearly and yearly plans keep their plan ID, so receipts and history still show the right name (`planLabel`).
-- Paying adds the months after the current end (trial days left are kept).
-- **Online**: SSLCommerz (bKash, Nagad, Rocket, cards). A payment is marked paid only after the server validates `val_id` with the gateway, and the amount and transaction id match. It is idempotent.
-- **Manual**: "I paid" creates a `pending` payment with the transaction id. The platform owner approves (same effect as paid) or rejects with a reason.
-- **When ended**: every write route answers 402 (books save, users, courier booking, sending messages). Reading still works. The platform owner, through "Open books", can still save.
+- **The app has no subscription screen** and never asks a company to pay. The Settings → Subscription
+  tab, the trial banner, the "trial ending" alerts and the read-only lock were removed.
+- **Saving is never blocked by a plan.** The old 402 "subscription has ended" answer is gone from every
+  write route (books save, users, files, courier, messaging, attendance, leave, reports).
+- The server still keeps a `Subscription` record per company (trial end, plan) and the old payment
+  routes (`/api/billing/*`, SSLCommerz, "I paid" claims). Nothing in the app calls them; they are kept
+  so plan records and past payments are not lost. They can be removed in a later clean-up.
+- **Enterprise enquiries stay**: `POST /api/enquiry` (public, 5 per client per hour, newest 500 kept),
+  listed for the platform owner with status new, contacted or closed.
 - The subscription is never part of the books, so no books save or restore can change it.
 
 ## 4.15 Country, currency, tax and VAT
@@ -482,8 +486,11 @@ The permission guard checks the page level before the service runs (05 §5.4). S
   messaging settings and keys.
 - The Owner role cannot be removed, and the last Owner cannot be demoted or deleted.
 - Users change only through the users routes, never through a books save.
+- Goods count into stock only when an admin or someone with Warehouse edit access confirms them
+  (`canReceive`): `confirmPurchase`, `receiveShipment`, and `newPurchase` without `pending`. In Phase 1
+  the books save enforces this with `receiptRefusal` (403); in Phase 2 the command guard does.
 
-## Step confirmation, warehouse codes and stock by source
+## 4.23 Step confirmation, warehouse codes and stock by source
 
 - **Every shipment step and customs stage is confirmed in a popup** (`StepDoneSheet`, `CustomsStageSheet`): the date it happened (default today) and an optional note (≤ 500 chars). The note and the confirming user's name are kept on `StepState.note/by` and `CustomsInfo.stageNotes[stage]`.
 - `markImportStep` refuses: unknown steps, a step already done, future dates, and a date **before an earlier done step or after a later one** (`stepInOrder`). `setStepDate` applies the same order rule when a done date changes, and can edit the note.
@@ -491,7 +498,7 @@ The permission guard checks the page level before the service runs (05 §5.4). S
 - **Warehouse code** (`WarehouseSite.code`): 2–12 letters, digits or dashes, stored upper-case, unique in the books. Only admins (`isAdmin`, settings edit) can set it in the UI. Shown as `CODE · Name` (`siteLabel`) wherever a warehouse is picked or listed.
 - **Stock by source** (`sourceStock(db, kind, id)`): for a supplier, factory or overseas supplier (by name), each item they sent: total received, received into each warehouse, and current stock in each warehouse. Used by Warehouse → Stock (filter by warehouse and by supplier/source) and the supplier, factory and import-source sheets.
 
-## Receiving goods into the warehouse
+## 4.24 Receiving goods into the warehouse
 
 - **Supplier bills wait for check-in.** A supplier bill (`newPurchase` with `pending: true`) records what we owe at once, but adds nothing to stock. It appears under Warehouse → To receive, and in each "On the way" count, until someone confirms it.
 - **Confirming** (`confirmPurchase`) needs a date that is no earlier than the bill date and not in the future, plus the warehouse the goods went into. A short or damaged quantity can be recorded; it must be less than the billed quantity and needs a note. Stock goes up by the billed quantity minus that. The bill keeps `recv = { date, by, short?, note? }`.
@@ -500,7 +507,7 @@ The permission guard checks the page level before the service runs (05 §5.4). S
 - **Who may receive:** an admin, or a role that has *edit* access to Warehouse (`canReceive`). The server applies `receiptRefusal` on every save and returns 403 when anyone else turns a pending bill into stock, saves a bill straight into stock, or adds a factory receipt. Someone without that access gets a pending bill. A person who can receive may tick "received now" on a new bill.
 - **Confirmation popups wait for the server** (`saveNow`). If the server refuses, the reason appears inside the popup rather than in a later toast.
 
-## Business insights (deep-dive analytics and decisions)
+## 4.25 Business insights
 
 All calculations are in `shared/domain/calc/insights.ts`. They are pure and cached per version of the books. Each looks at a window of 30, 90, 180 or 365 days ending today, and compares it with the window of the same length just before it.
 
@@ -529,12 +536,14 @@ All calculations are in `shared/domain/calc/insights.ts`. They are pure and cach
   - DPO = payables ÷ purchases × 90 days;
   - cash cycle = DSO + DIO − DPO.
   - **90-day forecast:** today's cash balance, plus or minus the average monthly money in and out from the cashbook over the last 90 days. The first month also adds half of the dealer dues that are already overdue.
-- **Suppliers** (`supplierInsights`):
+- **Suppliers** (`supplierInsights`, used only by the To do list):
   - spend and share;
   - price rises: the latest bill's rate more than 3% above the earlier average for that item;
   - share of goods short or damaged;
   - average days late against the expected date.
-- **Trade** (`tradeLeadTimes`): the average and longest days between consecutive shipment steps, the landed-cost breakdown of received imports, and shipments whose next step is past its expected date.
+- **Trade** (`tradeLeadTimes`, used only by the To do list): the average and longest days between consecutive shipment steps, the landed-cost breakdown of received imports, and shipments whose next step is past its expected date.
+- **Forecast** (`salesForecast`, `shared/domain/calc/ai.ts`): a straight-line trend through the finished months (up to 36), with a seasonal index per calendar month once 24 months exist (clamped 0.6–1.6). It projects this month and the next two. The 80% range is ±1.28 × the standard deviation of past errors, widened by √(1 + 0.5 × months ahead). It is "reliable" with at least 6 months of history.
+- **What moved sales** (`salesDrivers`): the change in sales by dealer, item and area against the window before; the parts add up to the total change.
 - **Decisions** (`decisions`): rules over all of the above, each with a priority, the money at stake and where to act. They are ranked by priority, then by money.
   - Reorder or clear stock; overstock.
   - Margin below 5%, or costs up while the price stayed flat.
@@ -543,6 +552,6 @@ All calculations are in `shared/domain/calc/insights.ts`. They are pure and cach
   - Cash forecast going below zero, or DSO over 45 days.
   - Supplier price rises, or short deliveries above 2%.
   - Shipments late on their next step.
-- **Who can see it:** the screen's access follows Reports unless an admin sets it. Money figures follow the "see costs" and "see profit" permissions, and the profit tab needs "see profit".
+- **Who can see it:** the screen's access follows Reports unless an admin sets it. Money figures follow the "see costs" and "see profit" permissions.
 
 **Screen layout (simplified):** five tabs: Overview (headline figures, a 3-month sales forecast from `salesForecast`, top dealers against the period before, and what moved sales from `salesDrivers`), To do (`decisions`), Products, Dealers and Cash. There is no AI analyst; the separate "Ask" assistant is unchanged.

@@ -1,0 +1,24 @@
+services:
+  frontend:
+    build:
+      context: .
+      args:
+        VITE_API_URL: ${FRONTEND_API_URL:-}
+    image: exin-frontend:${FRONTEND_IMAGE_TAG:-latest}
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3000}:80"
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-http://exin-be:3000}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  default:
+    name: ${EXIN_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${EXIN_NETWORK_EXTERNAL:-false}

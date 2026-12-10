@@ -1,42 +1,47 @@
 import { lazy, Suspense } from 'react'
-import { StoreProvider } from '@/core/store/StoreProvider'
+import { retryConnectionNow, useSession } from '@/core/backend'
 import { useRoute } from '@/core/router'
-import { useStore } from '@/core/store/context'
-import { UIProvider } from '@/ui'
+import { BrandLoader, UIProvider } from '@/ui'
 import { ErrorBoundary } from './ErrorBoundary'
-import { Shell } from './Shell'
 import { Splash } from './Loading'
 
-// sign-in and the platform owner's page are only needed by some visitors, so they load on demand
+// sign-in and the workspace are only needed by some visitors, so they load on demand
 const AuthPage = lazy(() => import('@/features/auth/AuthPage'))
+// the signed-in app: every screen of the app, on the company server's books
+const SignedIn = lazy(() => import('./SignedIn'))
 // the public landing page carries the animation libraries, so only signed-out visitors download it
 const LandingPage = lazy(() => import('@/features/landing/LandingPage'))
 const GarmentsPage = lazy(() => import('@/features/landing/GarmentsPage'))
-const PlatformPage = lazy(() => import('@/features/platform/PlatformPage'))
 
-
-/** Signed out: the landing page, unless the visitor asked for sign-in or sign-up. */
+/** Signed out: the landing page, unless the visitor asked for sign-in. Accounts are created by admins, so sign-up opens sign-in too. */
 function SignedOut() {
   const [page] = useRoute()
   if (page === 'signin' || page === 'signup') return <AuthPage />
   return page === 'garments' ? <GarmentsPage /> : <LandingPage />
 }
 
-function Gate() {
-  const { phase } = useStore()
-  if (phase === 'loading') return <Splash text="Opening your books" />
+/** A remembered session the server could not confirm yet: keep it and keep trying, never sign out for a network problem. */
+function Unreachable({ reason }: { reason: string | null }) {
   return (
-    <Suspense fallback={<Splash />}>
-      {phase === 'signedOut' ? <SignedOut /> : phase === 'platform' ? <PlatformPage /> : <Shell />}
-    </Suspense>
+    <div className="bl-screen">
+      <BrandLoader label={`${reason || 'The server cannot be reached right now.'} Retrying by itself…`} />
+      <button type="button" className="btn btn-secondary" onClick={retryConnectionNow}>Try now</button>
+    </div>
   )
 }
 
-/** Sheets, toasts and dialogs belong to one signed-in session: they all close when you sign in, out or switch company. */
+function Gate() {
+  const { status, reason } = useSession()
+  if (status === 'checking') return <Splash text="Signing you in" />
+  if (status === 'unreachable') return <Unreachable reason={reason} />
+  return <Suspense fallback={<Splash />}>{status === 'signedIn' ? <SignedIn /> : <SignedOut />}</Suspense>
+}
+
+/** Sheets, toasts and dialogs belong to one signed-in session: they all close when you sign in or out. */
 function SessionUI() {
-  const { phase, session } = useStore()
+  const { user } = useSession()
   return (
-    <UIProvider key={`${phase}:${session?.tenantId || ''}:${session?.userId || ''}`}>
+    <UIProvider key={user?.id ?? 'anonymous'}>
       <Gate />
     </UIProvider>
   )
@@ -45,9 +50,7 @@ function SessionUI() {
 export function App() {
   return (
     <ErrorBoundary>
-      <StoreProvider>
-        <SessionUI />
-      </StoreProvider>
+      <SessionUI />
     </ErrorBoundary>
   )
 }

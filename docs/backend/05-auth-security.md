@@ -85,6 +85,11 @@ export class PermissionGuard implements CanActivate {
   `deliveries` inherits from `sell`, `products` and `transport`. `INHERITS` handles this.
 - **Admin** = `settings: edit` (the Owner always is).
 - **Editor** (courier booking, sending messages) = the role has `edit` on at least one screen.
+- **Receiver** = admin, or `warehouse: edit` (`canReceive`). Only a receiver can put goods into stock:
+  confirm a supplier bill, receive factory goods, or save a supplier bill straight into stock. Phase 1
+  checks this on every books save with `receiptRefusal(cur, next, userId)` (403 with the bill or order
+  named); Phase 2 checks it in the command guard.
+- **Warehouse codes** can be set only by an admin.
 - The `GET /api/books` projection returns the whole books to any signed-in user, as today. In Phase
   3, the paged endpoints check `view` on their page, and the projection can leave out pages a role
   can't see (for example, `employees` for the Sales role).
@@ -118,8 +123,10 @@ Courier and WhatsApp/SMS keys:
 ## 5.7 HTTP hardening
 
 - `helmet()`. CORS allows only the app's origin (`APP_ORIGIN`), with methods GET/POST/PUT/PATCH/DELETE,
-  header `Authorization, Content-Type, Idempotency-Key`, and no credentials (the token is a header,
-  not a cookie).
+  headers `Authorization, Content-Type, Idempotency-Key, X-Request-Id` (the app sends all four), and
+  no credentials (the token is a header, not a cookie). It **exposes** `X-Request-Id, Retry-After,
+  Content-Disposition`: without that, a browser on another origin can't read them, and the app
+  loses the server's request id, its `Retry-After` pauses and download file names.
 - Body limit: 2 MB for normal routes. In Phase 1, `PUT /api/books` needs up to 15 MB; give that route
   its own limit.
 - `trust proxy` is set when behind a load balancer, so rate limits see the real IP.

@@ -1,4 +1,5 @@
 import { byId, fdate, INVESTOR_TXN, investorRows, investorStatement, fmt, tk, type Db } from '@shared/domain'
+import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { PhoneLink } from '@/components/PhoneLink'
 import { accessGuard, useBooks } from '@/core/store/context'
 import { Button, DataTable, Pill, Sheet, useConfirm, usePrint, useSheets, useToast, type SheetComponent } from '@/ui'
@@ -66,7 +67,7 @@ function StatementDoc({ db, investorId }: { db: Db; investorId: string }) {
     <div className="invoice">
       <div className="inv-top">
         <div className="inv-brand">
-          {co.logo && <img className="inv-logo" src={co.logo} alt="" />}
+          <img className="inv-logo" src={companyLogo(co)} alt={co.name || COMPANY_NAME} />
           <div><div className="inv-co">{co.name || 'Your company'}</div><div className="inv-muted">{[co.address, co.phone].filter(Boolean).join(' · ')}</div></div>
         </div>
         <div className="inv-right"><div className="inv-title">Investor statement</div><div className="inv-muted">{inv.name}{inv.phone ? ` · ${inv.phone}` : ''}</div></div>

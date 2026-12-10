@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AttachTarget, Attachment } from '@shared/domain'
 import { accessGuard, useBooks } from '@/core/store/context'
-import { Button, cls, Icon, Sheet, useSheets, useToast, type SheetComponent } from '@/ui'
+import { Button, cls, Icon, Sheet, useConfirm, useSheets, useToast, type SheetComponent } from '@/ui'
 import { ACCEPT_FILES, fileSize, uploadFile } from './upload'
 
 /** Pick files (camera on phones) and upload them; calls `onAdded` with each one. */
@@ -53,10 +53,16 @@ function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (f: At
 /** In a form, before the payment is saved: files are uploaded now and linked when the form is saved. */
 export function AttachField({ value, onChange, label = 'Money receipt or document', hint = 'optional: photo or PDF', button }: { value: Attachment[]; onChange: (v: Attachment[]) => void; label?: string; hint?: string; button?: string }) {
   const { call } = useBooks()
+  const confirm = useConfirm()
+  const remove = async (f: Attachment) => {
+    if (!(await confirm({ title: `Delete ${f.name}?`, message: 'The file is taken off this form and deleted.', confirmLabel: 'Delete', destructive: true }))) return
+    onChange(value.filter((x) => x.id !== f.id))
+    void call('DELETE', 'files?id=' + f.id).catch(() => undefined)
+  }
   return (
     <div className="attach-field wide-note">
       <span className="field-label">{label} <small className="t-muted">({hint})</small></span>
-      <FileChips files={value} onRemove={(f) => { onChange(value.filter((x) => x.id !== f.id)); void call('DELETE', 'files?id=' + f.id).catch(() => undefined) }} />
+      <FileChips files={value} onRemove={(f) => void remove(f)} />
       <PickButton small label={button} onAdded={(a) => onChange([...value, a])} />
     </div>
   )

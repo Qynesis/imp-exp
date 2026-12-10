@@ -7,6 +7,7 @@ import { ApiError, BACKEND } from '@/core/api/client'
 import { go } from '@/core/router'
 import { useBooks } from '@/core/store/context'
 import { Button, Card, cls, DataTable, Field, Pill, Segmented, useToast } from '@/ui'
+import { RemindersCard } from './RemindersCard'
 import { SendOne } from './SendOne'
 import { messagingOf, templateOf } from './useMessaging'
 
@@ -34,9 +35,12 @@ export default function MessagesPage({ params: [tabParam] }: FeatureRouteProps) 
         { value: 'send', label: 'Send' }, { value: 'log', label: `Sent messages (${log.length})` }, { value: 'settings', label: 'Settings' },
       ]} />
       {tab === 'send' && (
-        <Card icon="send" title="Send a message">
-          <div className="card-body pt0"><SendOne /></div>
-        </Card>
+        <div className="stack">
+          <Card icon="send" title="Send a message">
+            <div className="card-body pt0"><SendOne /></div>
+          </Card>
+          <RemindersCard />
+        </div>
       )}
       {tab === 'log' && <LogTab />}
       {tab === 'settings' && <SettingsTab />}

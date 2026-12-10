@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { isAdmin, todayISO, type CourierProvider } from '@shared/domain'
-import { COURIER_PROVIDERS, courierLabel, FIELDS, hasBalance, needsKeys, type KeyName } from '@shared/courier'
+import { isAdmin, type CourierProvider } from '@shared/domain'
+import { courierLabel, FIELDS, hasBalance, needsKeys, type KeyName } from '@shared/courier'
 import { ApiError, BACKEND } from '@/core/api/client'
 import { useBooks } from '@/core/store/context'
-import { Button, Card, cls, Field, Pill, Segmented, useToast } from '@/ui'
+import { Button, Card, cls, Field, Pill, Segmented, useConfirm, useToast } from '@/ui'
+import { REAL_COURIERS } from './useCourier'
 
 type Info = Record<CourierProvider, { hints: Partial<Record<KeyName, string>>; configured: boolean; fromServer: boolean }>
 
@@ -11,8 +12,9 @@ type Info = Record<CourierProvider, { hints: Partial<Record<KeyName, string>>; c
 export function CouriersPanel() {
   const { db, act, call, session } = useBooks()
   const toast = useToast()
-  const cur = db.company.courier || { provider: 'demo' as CourierProvider, autoBook: false }
-  const enabled = new Set<CourierProvider>([cur.provider, ...(cur.enabled || [])])
+  const confirm = useConfirm()
+  const cur = db.company.courier || { provider: 'manual' as CourierProvider, autoBook: false }
+  const enabled = new Set<CourierProvider>([cur.provider, ...(cur.enabled || [])].filter((p) => p !== 'demo'))
   const [info, setInfo] = useState<Info | null>(null)
   const [loadErr, setLoadErr] = useState('')
   const [open, setOpen] = useState<CourierProvider | null>(null)
@@ -54,6 +56,19 @@ export function CouriersPanel() {
     }
   }
 
+  /** The money the courier holds for us (cash collected, less charges): POST /courier/balance. */
+  const balance = async (p: CourierProvider) => {
+    setBusy(p + 'balance')
+    try {
+      const r = await call<{ balance: number | string }>('POST', 'courier/balance', { provider: p })
+      setResult((m) => ({ ...m, [p]: { ok: true, text: `Balance with ${courierLabel(p)}: Tk ${Number(r.balance).toLocaleString()}` } }))
+    } catch (e) {
+      setResult((m) => ({ ...m, [p]: { ok: false, text: e instanceof ApiError ? e.message : 'Could not reach the courier.' } }))
+    } finally {
+      setBusy('')
+    }
+  }
+
   if (!admin) return <Card icon="settings" title="Couriers"><p className="card-body pt0 t-muted">Only an admin can set up couriers. Booking and tracking work for everyone with access.</p></Card>
 
   return (
@@ -62,7 +77,7 @@ export function CouriersPanel() {
         <div className="card-body pt0 form-grid">
           <Field label="Default courier" hint="Picked first when booking">
             <select className="in" value={cur.provider} onChange={(e) => save({ provider: e.target.value as CourierProvider })}>
-              {COURIER_PROVIDERS.map((p) => <option key={p} value={p}>{courierLabel(p)}</option>)}
+              {REAL_COURIERS.map((p) => <option key={p} value={p}>{courierLabel(p)}</option>)}
             </select>
           </Field>
           <div className="field">
@@ -75,20 +90,21 @@ export function CouriersPanel() {
             <Segmented<'on' | 'off'> label="Test mode" value={cur.testMode ? 'on' : 'off'} onChange={(x) => save({ testMode: x === 'on' })} options={[{ value: 'off', label: 'Off (real couriers)' }, { value: 'on', label: 'On (simulated)' }]} />
             <small>{cur.testMode ? 'Bookings, tracking and areas are simulated inside the app. Nothing reaches a courier and no keys are needed.' : 'Bookings go to the real courier with your keys.'}</small>
           </div>
-          <div className="field">
-            <span className="field-label">Sample parcels</span>
-            <div className="btn-row tight-row">
-              <Button size="sm" variant="secondary" icon="parcel" onClick={() => { act('loadSampleParcels', { today: todayISO() }); toast('14 sample parcels added, test mode on') }}>Load sample parcels</Button>
-              {(db.parcels || []).some((x) => x.test) && <Button size="sm" variant="danger" icon="trash" onClick={() => { act('removeSampleParcels', {}); toast('Sample and test parcels removed') }}>Remove samples</Button>}
+          {(db.parcels || []).some((x) => x.test) && (
+            <div className="field">
+              <span className="field-label">Test parcels</span>
+              <div className="btn-row tight-row">
+                <Button size="sm" variant="danger" icon="trash" onClick={async () => { if (!(await confirm({ title: 'Delete the test parcels?', message: 'Every parcel booked in test mode is deleted. Real parcels are not touched.', confirmLabel: 'Delete', destructive: true }))) return; act('removeSampleParcels', {}); toast('Test parcels removed') }}>Remove test parcels</Button>
+              </div>
+              <small>{(db.parcels || []).filter((x) => x.test).length} parcels were booked in test mode. Real parcels are never touched.</small>
             </div>
-            <small>{(db.parcels || []).filter((x) => x.test).length} test parcels now. Real parcels are never touched.</small>
-          </div>
+          )}
           {BACKEND === 'local' && <p className="field wide note">This copy runs in the browser only, so keys saved here stay in this browser and bookings go straight from it to the courier. Use Save and test to see whether your courier accepts that. For the safest setup run the app with the server, where keys live in its .env and never reach a browser.</p>}
           {loadErr && <p className="field wide err">{loadErr}</p>}
         </div>
       </Card>
       <div className="courier-grid">
-        {COURIER_PROVIDERS.map((p) => {
+        {REAL_COURIERS.map((p) => {
           const i = info?.[p]
           const on = enabled.has(p)
           const r = result[p]
@@ -102,7 +118,9 @@ export function CouriersPanel() {
                 <Button size="sm" variant={on ? 'secondary' : 'primary'} onClick={() => toggle(p)}>{on ? 'Turn off' : 'Turn on'}</Button>
               </header>
               {p === 'manual' && <p className="t-muted">Book on the courier’s site or app, then record the consignment number here to track it with the sale.</p>}
-              {p === 'demo' && <p className="t-muted">Pretend parcels for trying the flow: they move to “in transit” after a few minutes and “delivered” after an hour.</p>}
+              {hasBalance(p) && on && (i?.configured || cur.testMode) && (
+                <div className="btn-row tight-row"><Button size="sm" variant="secondary" icon="wallet" loading={busy === p + 'balance'} disabled={!!busy} onClick={() => void balance(p)}>Check balance</Button></div>
+              )}
               {needsKeys(p) && (open === p ? (
                 <div className="form-grid">
                   {i?.fromServer && <p className="field wide t-muted">Keys come from the server’s settings and win over anything saved here.</p>}

@@ -8,7 +8,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  // url      = env("DATABASE_URL")
 }
 
 /**
@@ -22,6 +22,8 @@ enum TenantStatus {
 
 enum BusinessType {
   general
+  /// Garments and textiles: style, buyer, PO, size, fabric and GSM fields; back-to-back LC and UD documents.
+  garments
   food
   machinery
   electronics
@@ -816,6 +818,10 @@ model FactoryReceipt {
   freight       Decimal?      @db.Decimal(14, 2)
   /// true: freight goes into the product's cost per unit; false: a plain transport expense only.
   freightInCost Boolean?
+  /// Warehouse the goods went into; null = the main one.
+  siteId        String?       @db.Uuid
+  /// Who confirmed the goods in (an admin or someone with Warehouse edit access).
+  by            String?
   bills         FactoryBill[]
   createdAt     DateTime      @default(now()) @db.Timestamptz(3)
 
@@ -940,11 +946,26 @@ model Purchase {
   terms      SupplierTerms
   /// Input VAT charged by the supplier, on top of qty × rate.
   tax        Decimal?          @db.Decimal(14, 2)
+  /// Warehouse the goods go into; null = the main one.
+  siteId     String?           @db.Uuid
+  /// true while the warehouse has not counted the goods in: the bill counts as owed, the goods not as stock.
+  pending    Boolean           @default(false)
+  /// When the supplier said the goods will come (pending bills only).
+  expected   DateTime?         @db.Date
+  /// Who entered the bill.
+  enteredBy  String?
+  /// Set when the goods are confirmed in (confirmPurchase).
+  recvDate   DateTime?         @db.Date
+  recvBy     String?
+  /// Short or damaged: kept out of stock, must be less than qty, needs recvNote.
+  recvShort  Decimal?          @db.Decimal(14, 3)
+  recvNote   String?
   payments   SupplierPayment[]
   createdAt  DateTime          @default(now()) @db.Timestamptz(3)
 
   @@index([tenantId, supplierId, date])
   @@index([tenantId, date])
+  @@index([tenantId, pending])
 }
 
 model SupplierPayment {
@@ -1015,6 +1036,9 @@ model ShipmentStep {
   key        String
   date       DateTime? @db.Date
   expected   DateTime? @db.Date
+  /// Note written in the confirmation popup (≤ 500 chars) and who confirmed the step.
+  note       String?
+  by         String?
 
   @@id([shipmentId, key])
 }
@@ -1059,6 +1083,8 @@ model CustomsInfo {
   stages          Json      @default("{}")
   /// Record<document name, received?>.
   docs            Json      @default("{}")
+  /// Partial<Record<CustomsStage, { note?: string; by?: string }>>: what was written when each stage was confirmed.
+  stageNotes      Json      @default("{}")
 }
 
 /**
@@ -1658,6 +1684,8 @@ model AccountTransfer {
 }
 
 /// ---------- subscription (owned by the platform, never part of the books) ----------
+/// The app no longer shows a subscription screen and never blocks saving when a trial ends.
+/// These tables stay so the platform owner can keep plan records; nothing enforces them.
 
 model Subscription {
   tenantId  String           @id @db.Uuid
@@ -1972,8 +2000,11 @@ model WarehouseSite {
   capacity String  @default("")
   note     String  @default("")
   main     Boolean @default(false)
+  /// Short code set by an admin, e.g. TNG-01: 2–12 letters, digits or dashes, stored upper-case.
+  code     String?
   legacyId String?
 
+  @@unique([tenantId, code])
   @@index([tenantId])
 }
 
@@ -2165,4 +2196,30 @@ model ReportReply {
   text        String        @default("")
   attachments Json?
   status      ReportStatus?
+}
+
+/// ---------- Enterprise enquiries (platform level, not part of any company's books) ----------
+
+enum EnquiryStatus {
+  new
+  contacted
+  closed
+}
+
+/// "Contact us" for the Enterprise plan, from the public site or from inside a company.
+model EnterpriseEnquiry {
+  id        String        @id
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  company   String
+  name      String
+  phone     String        @default("")
+  email     String        @default("")
+  /// Branches, companies or users, as the person wrote it.
+  branches  String        @default("")
+  needs     String
+  /// Set when sent from inside a company.
+  tenantId  String?       @db.Uuid
+  status    EnquiryStatus @default(new)
+
+  @@index([status, createdAt])
 }

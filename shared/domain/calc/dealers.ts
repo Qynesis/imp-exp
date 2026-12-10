@@ -124,4 +124,4 @@ export const receivables = (db: Db) =>
 
 /** Unpaid amount on one invoice (0 for drafts and for invoices of deleted dealers). */
 export const invoiceDue = (db: Db, inv: Invoice): number =>
-  inv.status === 'draft' || !db.dealers.some((d) => d.id === inv.dealerId) ? 0 : dealerLedger(db, inv.dealerId).debts.find((x) => x.id === inv.id)?.out || 0
+  inv.status !== 'final' || !db.dealers.some((d) => d.id === inv.dealerId) ? 0 : dealerLedger(db, inv.dealerId).debts.find((x) => x.id === inv.id)?.out || 0

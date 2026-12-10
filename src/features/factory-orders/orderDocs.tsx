@@ -1,4 +1,5 @@
 import { byId, fdate, fmt, foCalc, tk, type Db, type FactoryEstimate, type FactoryOrder, fullAddress } from '@shared/domain'
+import { COMPANY_NAME, companyLogo } from '@/config/brand'
 
 /** Company name and contact line at the top of every printed page. */
 function Head({ db, title, sub }: { db: Db; title: string; sub: string }) {
@@ -7,7 +8,7 @@ function Head({ db, title, sub }: { db: Db; title: string; sub: string }) {
   return (
     <div className="inv-top">
       <div className="inv-brand">
-        {co.logo && <img className="inv-logo" src={co.logo} alt="" />}
+        <img className="inv-logo" src={companyLogo(co)} alt={co.name || COMPANY_NAME} />
         <div>
           <div className="inv-co">{co.name || 'Your company'}</div>
           {contact && <div className="inv-muted">{contact}</div>}

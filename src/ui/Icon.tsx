@@ -62,6 +62,8 @@ const PATHS = {
   arrowOut: 'M12 20V8M7 13l5-5 5 5',
   // controls
   close: 'M6 6l12 12M18 6 6 18',
+  menu: 'M4 6.5h16M4 12h16M4 17.5h16',
+  sidebar: 'M4 4.5h16v15H4zM9.5 4.5v15M14 10l-2 2 2 2',
   chevron: 'M9 6l6 6-6 6',
   back: 'M15 6l-6 6 6 6',
   check: 'M5 12.5l4.5 4.5L19 7.5',

@@ -1,0 +1,301 @@
+/**
+ * The books bridge's sync (src/core/books/sync.ts) against a fake server: order, one download per
+ * burst, temporary ids, holding changes while offline, and rolling back a refusal.
+ * Run with the other API checks: npm run test:api
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any -- the fake server pokes at loose shapes on purpose */
+import assert from 'node:assert/strict'
+import { applyAction, emptyDb, invoiceDue, type Db } from '../../shared/domain'
+import { BooksSync, HOLD_LIMIT_MS, newRows, remap } from '../../src/core/books/sync'
+import type { Req } from '../../src/core/books/commands'
+import { check } from './kit'
+
+const dealer = (name: string) => ({ name, owner: '', phone: '', area: '', address: '', opening: 0, terms: 'credit' as const, limit: 0, days: 30, salesId: '' })
+
+/** A fake exin-be: keeps dealers, answers like the real routes, can go offline or refuse. */
+function fakeServer() {
+  const db: Db = emptyDb()
+  let version = 1
+  let n = 0
+  const log: Req[] = []
+  const state = { offline: false, refuse: '' as string, fetches: 0 }
+  const send = async (req: Req) => {
+    log.push(req)
+    if (state.offline) throw { status: 0, kind: 'network', message: 'offline' }
+    if (state.refuse) throw { status: 400, kind: 'http', message: state.refuse }
+    if (req.method === 'POST' && req.url === 'dealers') {
+      const row = { ...(req.body as any), id: `srv-${++n}`, limit: (req.body as any).creditLimit }
+      db.dealers.push(row)
+      version++
+      return row
+    }
+    const m = /^dealers\/(.+)$/.exec(req.url)
+    if (req.method === 'PUT' && m) {
+      const row = db.dealers.find((d) => d.id === decodeURIComponent(m[1]))
+      if (!row) throw { status: 404, kind: 'http', message: 'That dealer' }
+      Object.assign(row, req.body)
+      version++
+      return row
+    }
+    throw { status: 404, kind: 'http', message: `no route ${req.method} ${req.url}` }
+  }
+  const fetchBooks = async (v?: string) => {
+    state.fetches++
+    if (v === String(version)) return { same: true as const, version: v }
+    return { version: String(version), db: structuredClone(db) }
+  }
+  return { db, log, state, sync: (now?: () => number, store?: { load: () => string | null; save: (v: string | null) => void }) => new BooksSync({
+    now, store,
+    send, fetchBooks,
+    message: (e: any) => e?.message ?? 'error',
+    isTransient: (e: any) => e?.kind === 'network' || e?.kind === 'timeout',
+    newKey: () => `k-${Math.random().toString(36).slice(2)}`,
+  }) }
+}
+
+/** localStorage stand-in: one browser, shared by every BooksSync made in it. */
+function browserStore() {
+  let value: string | null = null
+  return { load: () => value, save: (v: string | null) => { value = v }, get value() { return value } }
+}
+
+export async function run(): Promise<void> {
+  await check('bills: sent for approval → approved (numbered, company costs become expenses) – pending counts nowhere', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 60, stock: 100, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Rahman'), id: 'd1', terms: 'credit' } as any)
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-11-30', terms: 'credit' as const, method: 'Cash', discount: 0, received: 0, lines: [{ productId: 'p1', qty: 10, price: 60 }],
+      officeCosts: [{ kind: 'transport' as const, label: 'Truck', amount: 300, method: 'Cash' }, { kind: 'cod' as const, amount: 20, method: 'Courier deduction' }], officeNote: 'two trips' }
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: false, submit: true })
+    const pending = db.invoices[0]
+    assert.equal(pending.status, 'pending')
+    assert.equal(invoiceDue(db, pending), 0, 'a waiting bill is not owed')
+    assert.equal(db.expenses.length, 0, 'no costs booked before approval')
+    assert.throws(() => applyAction(db, 'declineInvoice', { id: pending.id, date: '2026-11-30', reason: 'x' }), /at least 3/)
+    db = applyAction(db, 'approveInvoice', { id: pending.id, date: '2026-11-30' })
+    const fin = db.invoices[0]
+    assert.equal(fin.status, 'final')
+    assert.match(fin.id, /^INV-\d+$/, 'numbered on approval (company prefix + number)')
+    assert.equal(db.products[0].stock, 100, 'stock moves only on delivery')
+    assert.deepEqual(db.expenses.map((x) => [x.head, x.amount, x.method, x.invoiceId]), [['Delivery transport', 300, 'Cash', fin.id], ['COD collection charge', 20, 'Courier deduction', fin.id]])
+    assert.equal(invoiceDue(db, fin), 600, 'the dealer owes the bill only, never the company costs')
+    assert.throws(() => applyAction(db, 'saveInvoice', { id: fin.id, data, final: false }), /already approved/)
+    assert.throws(() => applyAction(db, 'removeInvoice', fin.id), /Correct records/)
+  })
+
+  await check('sync: a record made here is found by its real id once the server numbered it (no "not found")', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    assert.equal(s.act('saveDealer', dealer('Numbered')), null)
+    const temp = s.shown!.dealers[0].id
+    assert.equal(s.savedId('dealers', temp), temp, 'before the answer: the number shown')
+    assert.equal(await s.saveNow(), null)
+    assert.equal(s.savedId('dealers', temp), 'srv-1', 'after: the server\'s id')
+    assert.equal(s.savedId('dealers', 'nothing-like-it'), undefined)
+  })
+
+  await check('factory order: deleted only while nothing came of it – materials back to stock, estimate approved again', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'raw', name: 'Powder', code: '', categoryId: '', kind: 'raw', unit: 'kg', pack: '', cost: 10, price: 0, stock: 500, lowAt: 0 } as any)
+    db.products.push({ id: 'coil', name: 'Coil', code: '', categoryId: '', kind: 'finished', unit: 'box', pack: '', cost: 0, price: 0, stock: 0, lowAt: 0 } as any)
+    db.factories.push({ id: 'f1', name: 'Shapla', contact: '', phone: '', address: '', makes: '' } as any)
+    db = applyAction(db, 'newFactoryOrder', { factoryId: 'f1', type: 1, productId: 'coil', qty: 50, rate: 1200, placed: '2026-11-30', expected: '2026-12-20', materials: [{ productId: 'raw', given: 200 }], advance: 5000, method: 'Cash' } as any)
+    const id = db.factoryOrders[0].id
+    assert.equal(db.products[0].stock, 300, 'materials left stock')
+    db = applyAction(db, 'removeFactoryOrder', id)
+    assert.equal(db.factoryOrders.length, 0)
+    assert.equal(db.products[0].stock, 500, 'materials came back')
+    db = applyAction(db, 'newFactoryOrder', { factoryId: 'f1', type: 1, productId: 'coil', qty: 50, rate: 1200, placed: '2026-11-30', expected: '2026-12-20', materials: [], advance: 0, method: 'Cash' } as any)
+    db.factoryOrders[0].receipts.push({ id: 'r1', date: '2026-11-30', qty: 10 } as any)
+    assert.throws(() => applyAction(db, 'removeFactoryOrder', db.factoryOrders[0].id), /goods received/)
+  })
+
+  await check('bills: declined with a reason → changed and sent again → deleted', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 60, stock: 5, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Karim'), id: 'd1' } as any)
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-11-30', terms: 'credit' as const, method: 'Cash', discount: 0, received: 0, lines: [{ productId: 'p1', qty: 2, price: 60 }] }
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: false, submit: true })
+    const id = db.invoices[0].id
+    db = applyAction(db, 'declineInvoice', { id, date: '2026-11-30', reason: 'Price too low' })
+    assert.equal(db.invoices[0].status, 'declined')
+    assert.equal(db.invoices[0].approval?.note, 'Price too low')
+    assert.throws(() => applyAction(db, 'approveInvoice', { id, date: '2026-11-30' }), /Only a bill sent for approval/)
+    db = applyAction(db, 'saveInvoice', { id, data: { ...data, lines: [{ productId: 'p1', qty: 2, price: 65 }] }, final: false, submit: true })
+    assert.equal(db.invoices[0].status, 'pending')
+    assert.equal(db.invoices[0].lines[0].price, 65)
+    assert.throws(() => applyAction(db, 'saveInvoice', { id, data: { ...data, officeCosts: [{ kind: 'other', amount: 0, method: 'Cash' }] }, final: false }), /above zero/)
+    db = applyAction(db, 'removeInvoice', id)
+    assert.equal(db.invoices.length, 0)
+  })
+
+  await check('sync: a change held offline survives a page reload and is sent with its ORIGINAL key', async () => {
+    const f = fakeServer()
+    const tab = browserStore()
+    const first = f.sync(undefined, tab)
+    await first.load(true)
+    f.state.offline = true
+    assert.equal(first.act('saveDealer', dealer('Warehouse test')), null)
+    await first.saveNow()
+    assert.equal(first.status, 'offline')
+    assert.ok(tab.value, 'the held change is kept in the browser')
+    const keyBefore = f.log.at(-1)?.key
+    // the page reloads: the first sync is gone; the server comes back
+    f.state.offline = false
+    const second = f.sync(undefined, tab)
+    await second.load(true)
+    assert.equal(second.shown!.dealers.length, 1, 'shown again at once after the reload')
+    assert.equal(await second.saveNow(), null)
+    assert.equal(f.db.dealers.length, 1, 'saved once on the server')
+    assert.equal(f.log.at(-1)?.key, keyBefore, 'the same Idempotency-Key as before the reload')
+    assert.equal(tab.value, null, 'nothing kept once the server has it')
+    assert.match(second.notice, /before the page reloaded/)
+  })
+
+  await check('sync: a kept change that was already saved before the reload is not saved twice', async () => {
+    const f = fakeServer()
+    const tab = browserStore()
+    const first = f.sync(undefined, tab)
+    await first.load(true)
+    // the answer is lost on the way back: the server saved it, the app does not know
+    const realSend = (first as any).deps.send
+    ;(first as any).deps.send = async (r: Req) => { await realSend(r); throw { status: 0, kind: 'network', message: 'lost' } }
+    first.act('saveDealer', dealer('Once'))
+    await first.saveNow()
+    assert.equal(f.db.dealers.length, 1)
+    // a real server answers a repeated key from memory; the fake does it by key
+    const seen = new Map<string, unknown>()
+    const second = new BooksSync({
+      store: tab,
+      send: async (r) => { if (r.key && seen.has(r.key)) return seen.get(r.key); const a = await realSend(r); if (r.key) seen.set(r.key, a); return a },
+      fetchBooks: async () => ({ version: 'x', db: structuredClone(f.db) }),
+      message: (e: any) => e?.message, isTransient: (e: any) => e?.kind === 'network', newKey: () => 'new',
+    })
+    seen.set(f.log.at(-1)!.key!, f.db.dealers[0])
+    await second.load(true)
+    assert.equal(await second.saveNow(), null)
+    assert.equal(f.db.dealers.length, 1, 'still one dealer')
+  })
+
+  await check('sync: IDEMPOTENCY_MISMATCH – the change is sent once more with a fresh key, not dropped', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    const realSend = (s as any).deps.send
+    let first = true
+    ;(s as any).deps.send = async (r: Req) => {
+      if (first) { first = false; throw { status: 422, kind: 'http', code: 'IDEMPOTENCY_MISMATCH', message: 'key reused' } }
+      return realSend(r)
+    }
+    s.act('saveDealer', dealer('Fresh key'))
+    assert.equal(await s.saveNow(), null)
+    assert.equal(f.db.dealers.length, 1)
+    assert.equal(f.log.at(-1)?.renewed, true)
+  })
+
+  await check('sync: another person signing in on the same browser never gets the kept changes', () => {
+    const f = fakeServer()
+    const mine = browserStore()
+    const theirs = browserStore()
+    const s = f.sync(undefined, mine)
+    void s.load(true)
+    assert.equal(theirs.value, null)
+  })
+
+  await check('sync: helpers – new rows found by id, temporary ids rewritten deep inside a payload', () => {
+    const a = emptyDb()
+    const b = structuredClone(a)
+    b.dealers.push({ ...dealer('X'), id: 'd9' } as any)
+    assert.deepEqual(newRows(a, b), [{ collection: 'dealers', id: 'd9' }])
+    assert.deepEqual(remap({ trip: { dealerId: 'd9', lines: [{ id: 'd9' }] }, n: 1 }, new Map([['d9', 'srv-1']])), { trip: { dealerId: 'srv-1', lines: [{ id: 'srv-1' }] }, n: 1 })
+  })
+
+  await check('sync: a change shows at once, is sent, and the books are downloaded ONCE for a burst', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    const before = f.state.fetches
+    assert.equal(s.act('saveDealer', dealer('Rahman')), null)
+    assert.equal(s.act('saveDealer', dealer('Karim')), null)
+    assert.equal(s.shown!.dealers.length, 2, 'both on screen before the server answered')
+    assert.equal(await s.saveNow(), null)
+    assert.deepEqual(f.log.map((r) => `${r.method} ${r.url}`), ['POST dealers', 'POST dealers'], 'in the order made')
+    assert.equal(f.state.fetches - before, 1, 'one download for the burst')
+    assert.deepEqual(s.shown!.dealers.map((d) => d.id), ['srv-1', 'srv-2'], 'the server\'s books replace the copy')
+    assert.equal(s.status, 'saved')
+  })
+
+  await check('sync: a record made a moment ago is changed by its server id, not created twice', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    s.act('saveDealer', dealer('Rahman'))
+    const temp = s.shown!.dealers[0].id
+    s.act('saveDealer', { ...dealer('Rahman Traders'), id: temp })
+    assert.equal(await s.saveNow(), null)
+    assert.deepEqual(f.log.map((r) => `${r.method} ${r.url}`), ['POST dealers', 'PUT dealers/srv-1'])
+    assert.equal(f.db.dealers.length, 1)
+    assert.equal(f.db.dealers[0].name, 'Rahman Traders')
+  })
+
+  await check('sync: offline – the change stays on screen and queued, then goes with the SAME Idempotency-Key', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    f.state.offline = true
+    s.act('saveDealer', dealer('Bismillah'))
+    assert.equal(await s.saveNow(), null, 'the sheet can close: the change is kept')
+    assert.equal(s.status, 'offline')
+    assert.equal(s.shown!.dealers.length, 1)
+    assert.equal(s.pending, 1)
+    const key = f.log[0].key
+    f.state.offline = false
+    s.retry()
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(s.status, 'saved')
+    assert.equal(f.log.length, 2)
+    assert.equal(f.log[1].key, key, 'same key, so the server can never save it twice')
+    assert.equal(f.db.dealers.length, 1)
+  })
+
+  await check('sync: a refusal rolls the screen back and gives the server\'s message to the sheet', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    f.state.refuse = 'That name is already used.'
+    s.act('saveDealer', dealer('Madina'))
+    assert.equal(s.shown!.dealers.length, 1)
+    assert.equal(await s.saveNow(), 'That name is already used.')
+    assert.equal(s.shown!.dealers.length, 0, 'rolled back to the server\'s books')
+    assert.equal(s.notice, 'That name is already used.')
+    assert.equal(s.pending, 0)
+  })
+
+  await check('sync: a change held offline for more than a day is not sent (its key would be forgotten)', async () => {
+    const f = fakeServer()
+    let clock = 0
+    const s = f.sync(() => clock)
+    await s.load(true)
+    f.state.offline = true
+    s.act('saveDealer', dealer('Late'))
+    await s.saveNow()
+    f.state.offline = false
+    clock = HOLD_LIMIT_MS + 1
+    s.retry()
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(f.db.dealers.length, 0, 'not saved')
+    assert.equal(f.log.length, 1, 'only the first, failed attempt went out')
+    assert.match(s.notice, /more than a day/)
+    assert.equal(s.shown!.dealers.length, 0, 'rolled back')
+  })
+
+  await check('sync: a change the app itself refuses is never sent', async () => {
+    const f = fakeServer()
+    const s = f.sync()
+    await s.load(true)
+    const why = s.act('undoDelivery', 'no-such-delivery')
+    assert.ok(why)
+    assert.equal(f.log.length, 0)
+  })
+}

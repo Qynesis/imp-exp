@@ -3,6 +3,7 @@ import {
   byId, fdate, REPORT_KINDS, REPORT_STATUS, REPORT_TONE, reportAccess, reportPeriod, todayISO, type Attachment, type ReportKind,
 } from '@shared/domain'
 import { AttachField, FileList } from '@/components/attachments/Attachments'
+import { errorMessage } from '@/core/backend'
 import { useBooks } from '@/core/store/context'
 import { Button, Field, Icon, Pill, Sheet, useConfirm, useSheetItem, useSheets, useToast, type SheetComponent } from '@/ui'
 
@@ -79,6 +80,7 @@ export const ReportSheet: SheetComponent<{ id: string }> = ({ id }) => {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const [busy, setBusy] = useState(false)
+  const [sendErr, setSendErr] = useState('')
   const r = (db.workReports || []).find((x) => x.id === id)
   if (!r) return null
   const e = byId(db.employees, r.employeeId)
@@ -86,13 +88,15 @@ export const ReportSheet: SheetComponent<{ id: string }> = ({ id }) => {
   const editable = access.own && (r.status === 'submitted' || r.status === 'changes')
   const send = async (body: Record<string, unknown>, done: string) => {
     setBusy(true)
+    setSendErr('')
     try {
       await workReport({ id: r.id, text, attachments: files, ...body })
       setText('')
       setFiles([])
       toast(done)
     } catch (x) {
-      toast((x as Error).message)
+      // the reply typed stays in the box; the reason shows above it
+      setSendErr(errorMessage(x, 'That could not be sent. Try again.'))
     } finally {
       setBusy(false)
     }
@@ -101,7 +105,7 @@ export const ReportSheet: SheetComponent<{ id: string }> = ({ id }) => {
     <Sheet title={r.title} crumb={`${r.id} · ${REPORT_KINDS[r.kind]}`} wide
       footer={editable ? (
         <>
-          {r.status === 'submitted' && <Button variant="secondary" onClick={async () => {
+          {r.status === 'submitted' && <Button variant="secondary" disabled={busy} onClick={async () => {
             if (await confirm({ title: `Withdraw ${r.id}?`, message: 'Your manager and the office will see it was withdrawn.', confirmLabel: 'Withdraw' })) void send({ op: 'withdraw' }, 'Report withdrawn')
           }}>Withdraw</Button>}
           <Button icon="edit" onClick={() => sheets.open(WriteReportSheet, { id: r.id })}>{r.status === 'changes' ? 'Change and send again' : 'Edit'}</Button>
@@ -115,6 +119,7 @@ export const ReportSheet: SheetComponent<{ id: string }> = ({ id }) => {
         </div>
         <Pill tone={REPORT_TONE[r.status]}>{REPORT_STATUS[r.status]}</Pill>
       </div>
+      {sendErr && <div className="err" role="alert">{sendErr}</div>}
       <div className="report-body">{r.body}</div>
       {r.attachments.length > 0 && <FileList files={r.attachments} />}
 

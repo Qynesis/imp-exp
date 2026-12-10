@@ -1,0 +1,38 @@
+/* Connection banner, query states and API errors (core/backend/components). Uses the app tokens. */
+.conn-banner {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 16px; font-size: 13.5px; line-height: 1.4; text-align: center;
+  background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid color-mix(in srgb, var(--warn) 25%, transparent);
+}
+.conn-banner.offline { background: var(--side); color: var(--side-text); border-color: transparent; }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; animation: conn-pulse 1.6s ease-in-out infinite; }
+.conn-action, .q-stale button, .api-error-id button {
+  font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 2px 4px;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+@keyframes conn-pulse { 50% { opacity: .35 } }
+
+.q-state { display: grid; justify-items: center; gap: 12px; padding: 36px 20px; color: var(--muted); text-align: center; }
+.q-spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--brand); animation: q-spin .8s linear infinite; }
+@keyframes q-spin { to { transform: rotate(360deg) } }
+.q-retry {
+  font: inherit; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer;
+  background: var(--brand); color: #fff; border: 0;
+}
+.q-retry:disabled { opacity: .6; cursor: progress; }
+.q-body { position: relative; }
+.q-refreshing { position: absolute; inset: 0 0 auto; height: 2px; overflow: hidden; background: var(--brand-soft); }
+.q-refreshing::after { content: ''; position: absolute; inset: 0; width: 30%; background: var(--brand); animation: q-slide 1s var(--ease) infinite; }
+@keyframes q-slide { from { transform: translateX(-100%) } to { transform: translateX(340%) } }
+.q-stale { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--warn-soft); color: var(--warn); }
+
+.api-error { max-width: 560px; padding: 12px 14px; border-radius: 12px; text-align: left; background: color-mix(in srgb, var(--danger) 8%, var(--surface)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 22%, transparent); }
+.api-error p { margin: 0; }
+.api-error ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.api-error-id { margin-top: 6px !important; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.api-error-id code { font-size: 11.5px; user-select: all; word-break: break-all; }
+
+@media (prefers-reduced-motion: reduce) {
+  .conn-dot, .q-spinner, .q-refreshing::after { animation: none; }
+}

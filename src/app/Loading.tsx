@@ -1,8 +1,8 @@
-import { Spinner } from '@/ui/Button'
+import { BrandLoader } from '@/ui/BrandLoader'
 
-/** Full-screen wait while the books open or a page downloads. */
+/** Full-screen wait while the session is checked or a page downloads: the animated Star Bangla logo. */
 export const Splash = ({ text }: { text?: string }) => (
-  <div className="splash" aria-busy="true"><Spinner size={28} label={text || 'Loading'} />{text && <p>{text}</p>}</div>
+  <div className="bl-screen" aria-busy="true"><BrandLoader label={text || 'Loading…'} /></div>
 )
 
 /** While a screen downloads: the shape of a page, so nothing jumps when it arrives. */

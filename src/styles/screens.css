@@ -282,13 +282,42 @@ textarea.in { min-height: 96px; padding: 10px 12px; resize: vertical; font: inhe
 @media (max-width: 599px) { .glance-grid { grid-template-columns: 1fr; } .welcome-bar .btn-row { width: 100%; } .welcome-bar .quick-link { flex: 1; } }
 
 /* ---------- notifications ---------- */
-.side-tools { display: flex; justify-content: flex-end; margin: -6px 4px 8px; }
+.side-tools, .top-tools { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.side-tools { margin: -6px 4px 8px; }
+/* profile button next to the bell, and its hover card */
+.profile-btn { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.profile-btn.dark { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); }
+.profile-btn:hover, .profile-btn.open { filter: brightness(1.12); }
+.profile-btn:focus-visible { outline: 2px solid var(--brand, #1f6f4a); outline-offset: 2px; }
+.avatar { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--brand, #1f6f4a); color: #fff; font: 700 12px/1 var(--font); letter-spacing: 0.02em; }
+.avatar.lg { width: 46px; height: 46px; font-size: 16px; flex: none; }
+.profile-dot { position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-radius: 50%; background: #2f9e44; box-shadow: 0 0 0 2px var(--side, #12261d); }
+.profile-dot.saving { background: #f59f00; }
+.profile-dot.offline { background: #d9480f; }
+.profile-card { position: fixed; z-index: 1000; background: var(--surface); color: var(--ink, #1b1b1b); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.18); padding: 16px; animation: profile-in 0.14s ease-out; }
+@keyframes profile-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.profile-top { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.profile-who { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.profile-who b { font: 600 15px/1.25 var(--font); overflow-wrap: anywhere; }
+.profile-kv { margin: 10px 0 0; display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.profile-kv > div { display: flex; justify-content: space-between; gap: 12px; }
+.profile-kv dt { color: var(--muted); flex: none; }
+.profile-kv dd { margin: 0; text-align: right; font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.profile-sync { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 7px 10px; border-radius: 8px; background: var(--bg, #f3f3ef); font-size: 12.5px; color: var(--muted); }
+.profile-dot.static { position: static; box-shadow: none; flex: none; }
+.profile-sync.saving .profile-dot.static { background: #f59f00; }
+.profile-sync.offline .profile-dot.static { background: #d9480f; }
+.profile-actions { display: flex; gap: 8px; margin-top: 12px; }
+.profile-link { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: 600 13px var(--font); cursor: pointer; }
+.profile-link:hover { background: var(--bg, #f3f3ef); }
+.profile-link.danger { color: #c92a2a; }
+@media print { .profile-btn, .profile-card { display: none !important; } }
 .bell { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink, #1b1b1b); cursor: pointer; }
 .bell.dark { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); color: #fff; }
 .bell:hover { filter: brightness(1.1); }
 .bell-count { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--info, #3b5bdb); color: #fff; font: 700 11px/19px var(--font); text-align: center; }
 .bell-count.urgent { background: #d9480f; }
-@media (max-width: 860px) { .shell > .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .topbar .bell { width: 38px; height: 38px; } }
+@media (max-width: 860px) { .shell > .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .topbar .bell, .topbar .profile-btn { width: 38px; height: 38px; } }
 /* notification centre */
 .ntf-hero { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; margin-bottom: 14px; color: #fff; background: linear-gradient(135deg, #0f7363, #1f3a5f); box-shadow: 0 10px 28px -14px rgba(15, 60, 70, 0.6); flex-wrap: wrap; }
 .ntf-hero.warn { background: linear-gradient(135deg, #c2410c, #7c2d12); }
@@ -758,3 +787,20 @@ input[type=range] { width: 100%; accent-color: var(--brand); }
 .ask-chips .chip:disabled { opacity: 0.5; cursor: progress; }
 .ask-answer { border-left: 3px solid var(--brand); padding: 6px 12px; background: var(--fill); border-radius: 0 10px 10px 0; }
 .ask-answer p { margin: 4px 0 0; line-height: 1.5; white-space: pre-wrap; }
+.narrow-page { max-width: 760px; }
+
+/* My account */
+.account-card { padding: 18px 20px; }
+.account-card > .sheet-h:first-child { margin: 0 0 12px; }
+.account-card .btn-row { margin-top: 14px; }
+.account-card .rows { margin: 0 -20px; }
+.account-note { margin: 10px 0 0; font-size: 13px; }
+.account-head { display: flex; align-items: center; gap: 16px; }
+.account-head-text { min-width: 0; }
+.account-head-text h2 { font: 600 19px/1.25 var(--display, var(--font)); overflow-wrap: anywhere; }
+.account-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 13.5px; }
+.avatar.xl { width: 56px; height: 56px; font-size: 19px; flex: none; }
+.checkin-err { margin: 0 16px 12px; }
+.login-note { display: flex; flex-direction: column; gap: 8px; }
+.login-link-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.login-link-row select { flex: 1 1 220px; }

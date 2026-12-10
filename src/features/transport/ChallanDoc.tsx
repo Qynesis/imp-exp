@@ -1,4 +1,5 @@
 import { byId, driverOf, fdate, fmt, TRIP_PURPOSES, tripVehicleLabel, type Db, type Trip } from '@shared/domain'
+import { COMPANY_NAME, companyLogo } from '@/config/brand'
 
 /** Delivery challan: goes with the truck, signed by whoever receives the goods. No prices. */
 export function ChallanDoc({ db, trip }: { db: Db; trip: Trip }) {
@@ -11,7 +12,7 @@ export function ChallanDoc({ db, trip }: { db: Db; trip: Trip }) {
     <div className="invoice">
       <div className="inv-top">
         <div className="inv-brand">
-          {co.logo && <img className="inv-logo" src={co.logo} alt="" />}
+          <img className="inv-logo" src={companyLogo(co)} alt={co.name || COMPANY_NAME} />
           <div>
             <div className="inv-co">{co.name || 'Your company'}</div>
             {contact && <div className="inv-muted">{contact}</div>}

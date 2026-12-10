@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { byId, datesBetween, fdate, LEAVE_KINDS, LEAVE_TONE, LEAVE_STATUS, leaveBalance, leaveDays, todayISO, type LeaveKind } from '@shared/domain'
+import { errorMessage, useSession } from '@/core/backend'
 import { useBooks } from '@/core/store/context'
 import { Button, Field, Pill, Sheet, useForm, useSheetItem, useToast, type SheetComponent } from '@/ui'
 
@@ -31,9 +32,11 @@ export const LeaveRequestSheet: SheetComponent<{ employeeId?: string }> = ({ emp
   const { db, session, act, leave } = useBooks()
   const toast = useToast()
   const { close } = useSheetItem()
-  const me = byId(db.users, session.userId)
-  const forOther = !!employeeId && employeeId !== me?.employeeId
-  const who = byId(db.employees, employeeId || me?.employeeId)
+  const { user } = useSession()
+  const myEmployeeId = byId(db.users, session.userId)?.employeeId || user?.employeeId || ''
+  const me = { name: byId(db.users, session.userId)?.name || user?.name || '' }
+  const forOther = !!employeeId && employeeId !== myEmployeeId
+  const who = byId(db.employees, employeeId || myEmployeeId)
   const [v, set, bind] = useForm({ kind: 'casual' as LeaveKind, from: todayISO(), to: todayISO(), half: false, reason: '' })
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,7 +67,7 @@ export const LeaveRequestSheet: SheetComponent<{ employeeId?: string }> = ({ emp
       }
       close()
     } catch (ex) {
-      setErr((ex as Error).message)
+      setErr(errorMessage(ex, 'The leave could not be saved. Try again.'))
       setBusy(false)
     }
   }

@@ -308,6 +308,9 @@ a.px-chip:hover { border-color: #bdbdbd; background: var(--px-soft); }
 .px-auth-switch button.on { background: var(--px-black); color: #fff; }
 .px-auth-alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: #fdecec; color: #9b1c1c; font-size: 14.5px; line-height: 1.5; }
 .px-auth-alert svg { flex: none; margin-top: 2px; }
+.px-auth-alert.info { background: #e8f6ef; color: #145c3a; }
+.px-auth-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.px-auth-linkbtn { background: none; border: 0; padding: 0; font: 600 14.5px var(--px-font); color: var(--px-ink); text-decoration: underline; cursor: pointer; }
 .px-auth-fields { display: flex; flex-direction: column; gap: 14px; }
 .px-input { display: flex; flex-direction: column; gap: 6px; }
 .px-input > span:first-child { font-size: 14.5px; font-weight: 600; color: var(--px-ink); }
@@ -331,18 +334,6 @@ a.px-chip:hover { border-color: #bdbdbd; background: var(--px-soft); }
 .px-auth-alt { margin: 0; text-align: center; color: var(--px-muted); font-size: 15px; }
 .px-auth-alt button { background: none; border: 0; padding: 0; font: 600 15px var(--px-font); color: var(--px-ink); text-decoration: underline; cursor: pointer; }
 .px-auth-note { margin: 0; color: var(--px-muted); font-size: 13.5px; text-align: center; }
-.px-demo { margin-top: 8px; padding: 16px; }
-.px-demo code { font-family: ui-monospace, monospace; background: var(--px-soft); padding: 2px 6px; border-radius: 6px; color: var(--px-ink); }
-.px-demo .px-panel-head { margin-bottom: 10px; align-items: center; }
-.px-demo .demo-list { display: grid; gap: 6px; }
-.px-demo .demo-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 12px; background: transparent; text-align: left; cursor: pointer; font-family: var(--px-font); transition: background 0.15s, border-color 0.15s; }
-.px-demo .demo-row:hover { background: var(--px-soft); border-color: var(--px-line); }
-.px-demo .demo-row:disabled { opacity: 0.5; cursor: progress; }
-.px-demo .demo-row i { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--px-teal-soft); color: var(--px-teal); font-style: normal; font-weight: 700; flex: none; }
-.px-demo .demo-row span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.px-demo .demo-row b { font-size: 15px; color: var(--px-ink); }
-.px-demo .demo-row small { font-size: 13.5px; color: var(--px-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.px-demo .demo-row em { font-style: normal; font-weight: 600; font-size: 14px; color: var(--px-ink); white-space: nowrap; }
 .px-auth-media { position: sticky; top: 24px; border-radius: 24px; overflow: hidden; min-height: min(78vh, 760px); display: flex; align-items: flex-end; isolation: isolate; }
 .px-auth-media .px-stack { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; z-index: -1; }
 .px-auth-media::before { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 35%, rgba(0, 0, 0, 0.55) 100%); }
@@ -360,3 +351,8 @@ a.px-chip:hover { border-color: #bdbdbd; background: var(--px-soft); }
   .px-auth-top { height: 64px; }
   .px-auth-top .lang-switch { display: none; }
 }
+
+/* the Star Bangla Trading logo in the header, sign-in page and footer */
+.px-logo { display: block; height: 58px; width: auto; }
+.px-logo.lg { height: 76px; }
+@media (max-width: 600px) { .px-logo { height: 46px; } }

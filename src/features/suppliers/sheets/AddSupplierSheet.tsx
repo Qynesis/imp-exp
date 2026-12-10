@@ -3,6 +3,7 @@ import { CustomFields } from '@/components/CustomFields'
 import { PartyFields } from '@/components/PartyFields'
 import { partyClean, partyForm } from '@/components/partyForm'
 import { useBooks } from '@/core/store/context'
+import { DeleteRecord } from '@/components/DeleteRecord'
 import { Field, FormSheet, useForm, useToast, type SheetComponent } from '@/ui'
 
 /** Add a supplier, or change one: contact, full address, papers, bank and terms. */
@@ -41,6 +42,7 @@ export const AddSupplierSheet: SheetComponent<{ supplierId?: string; onSaved?: (
       {!cur && <Field label="Opening balance we owe (Tk)"><input {...nbind('opening')} placeholder="0" /></Field>}
       <PartyFields bind={bind} kind="supplier" />
       <CustomFields entity="supplier" value={v.custom} onChange={(c) => set('custom', c)} />
+      {cur && <DeleteRecord what="supplier" name={cur.name} path={`suppliers/${encodeURIComponent(cur.id)}`} note="Only a supplier with no purchases or payments can be deleted." />}
     </FormSheet>
   )
 }

@@ -8,6 +8,7 @@ import { Hidden } from '@/components/Hidden'
 import { PageHead } from '@/components/PageHead'
 import { go } from '@/core/router'
 import { accessGuard, useBooks } from '@/core/store/context'
+import { useMovedRecord } from '@/core/store/created'
 import { CustomsCard } from '@/features/customs/CustomsCard'
 import { TripSheet } from '@/features/transport/sheets/TripSheet'
 import { Button, Card, DataTable, Pill, useSheets } from '@/ui'
@@ -26,7 +27,9 @@ export default function ShipmentsPage({ params: [id] }: FeatureRouteProps) {
   const [q, setQ] = useState('')
   const f = useFilters(SHIP_FILTER)
   const rows = useMemo(() => db.imports.filter((s) => matchShipment(db, s, f.v, q)).map((s) => ({ ...s, c: shipmentCalc(db, s) })), [db, q, f.v])
-  const shown = byId(db.imports, id) || db.imports.find((s) => s.direction !== 'export') || db.imports[0]
+  // a shipment opened by number: that one (or its real number once saved); no number: the first import
+  useMovedRecord('imports', id, 'imports/')
+  const shown = id ? byId(db.imports, id) : db.imports.find((s) => s.direction !== 'export') || db.imports[0]
   return (
     <>
       <PageHead title="Shipments (LC)" sub="Imports and exports through LC or contract, with every cost added up to the true landed cost or export margin."

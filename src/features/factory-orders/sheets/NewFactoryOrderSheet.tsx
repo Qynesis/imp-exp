@@ -2,6 +2,7 @@ import { activeProducts, byId, fmt, materialsFor, num, tk, todayISO, type Custom
 import { CustomFields } from '@/components/CustomFields'
 import { MethodSelect } from '@/components/MethodSelect'
 import { go } from '@/core/router'
+import { afterCreate } from '@/core/store/created'
 import { useBooks } from '@/core/store/context'
 import { Button, Field, FormSheet, Icon, useForm, useSheets, useToast } from '@/ui'
 import { AddFactorySheet } from './AddFactorySheet'
@@ -24,7 +25,8 @@ interface Props {
 
 /** Place an order with a factory, or prepare the estimate that goes to the factory for approval first. */
 export function NewFactoryOrderSheet({ productId, mode = 'order', estimateId, factoryId }: Props) {
-  const { db, act } = useBooks()
+  const books = useBooks()
+  const { db, act } = books
   const toast = useToast()
   const sheets = useSheets()
   const est = byId(db.estimates || [], estimateId)
@@ -50,11 +52,15 @@ export function NewFactoryOrderSheet({ productId, mode = 'order', estimateId, fa
     if (product) set('materials', materialsFor(product, num(v.qty)).map((m) => ({ productId: m.productId, given: num(v.qty) > 0 ? String(m.given) : '' })))
   }
 
-  const submit = () => {
+  const submit = async (): Promise<string | void> => {
     if (!v.factoryId) return 'Add a factory first.'
     if (!v.productId) return 'Add the product first, under Products and stock.'
     if (num(v.qty) <= 0) return 'Enter how many you are ordering.'
     if (num(v.rate) <= 0) return 'Enter the rate per unit.'
+    // the server refuses these too; checked here so the person sees it at once, next to the date
+    const from = estimating ? est?.date || todayISO() : todayISO()
+    if (v.expected && v.expected < from) return estimating ? `Wanted by cannot be before the estimate date (${from}). Pick a later date or leave it empty.` : `The expected delivery date cannot be before the order date (today, ${from}). Pick a later date or leave it empty.`
+    if (estimating && v.validUntil && v.validUntil < from) return `Price valid until cannot be before the estimate date (${from}).`
     const materials: MaterialGiven[] = []
     if (v.type === '1') {
       for (const m of v.materials) {
@@ -68,20 +74,28 @@ export function NewFactoryOrderSheet({ productId, mode = 'order', estimateId, fa
       }
     }
     if (estimating) {
-      act('saveEstimate', {
+      const tempEst = est?.id ?? 'EST-' + (db.seq.est ?? 101)
+      const refused = act('saveEstimate', {
         id: est?.id, date: est?.date || todayISO(), factoryId: v.factoryId, type: v.type === '1' ? 1 : 2, productId: v.productId, qty: num(v.qty), rate: num(v.rate),
         wanted: v.expected, validUntil: v.validUntil, materials, note: v.note.trim(),
       })
-      toast(est ? `Estimate ${est.id} saved` : `Estimate EST-${db.seq.est ?? 101} ready to send`)
+      if (refused) return refused
+      const saved = await afterCreate(books, 'estimates', tempEst)
+      if (saved.why) return saved.why
+      toast(est ? `Estimate ${saved.id} saved` : `Estimate ${saved.id} ready to send`)
       return
     }
-    const id = 'FO-' + db.seq.fo
-    act('newFactoryOrder', {
+    // the number shown until the server answers; the server gives the order its own
+    const tempId = 'FO-' + db.seq.fo
+    const refused = act('newFactoryOrder', {
       factoryId: v.factoryId, type: v.type === '1' ? 1 : 2, productId: v.productId, qty: num(v.qty), rate: num(v.rate),
       placed: todayISO(), expected: v.expected, advance: num(v.advance), method: v.method, materials, custom: v.custom, estimateId: est?.id,
     })
-    toast(`Order ${id} placed`)
-    go('factory-orders/' + id)
+    if (refused) return refused
+    const saved = await afterCreate(books, 'factoryOrders', tempId)
+    if (saved.why) return saved.why
+    toast(`Order ${saved.id} placed`)
+    go('factory-orders/' + saved.id)
   }
 
   return (
@@ -112,10 +126,10 @@ export function NewFactoryOrderSheet({ productId, mode = 'order', estimateId, fa
       <Field label={v.type === '1' ? 'Making charge per unit (Tk)' : 'Price per unit (Tk)'} hint={total > 0 ? `Order value ${tk(total)}` : undefined}>
         <input {...nbind('rate')} placeholder="0" />
       </Field>
-      <Field label={estimating ? 'Wanted by' : 'Expected delivery date'}><input type="date" {...bind('expected')} /></Field>
+      <Field label={estimating ? 'Wanted by' : 'Expected delivery date'}><input type="date" min={estimating ? est?.date || todayISO() : todayISO()} {...bind('expected')} /></Field>
       {estimating ? (
         <>
-          <Field label="Price valid until" hint="Optional"><input type="date" {...bind('validUntil')} /></Field>
+          <Field label="Price valid until" hint="Optional"><input type="date" min={est?.date || todayISO()} {...bind('validUntil')} /></Field>
           <Field label="Note for the factory" wide><input {...bind('note')} placeholder="e.g. same print as last lot, 60 boxes per carton" /></Field>
         </>
       ) : (

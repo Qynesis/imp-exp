@@ -1,20 +1,23 @@
 import { AutoReminders } from '@/features/messages/AutoReminders'
 import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type LazyExoticComponent } from 'react'
-import { setMoney, type PageId } from '@shared/domain'
-import { BRAND, POWERED_BY } from '@/config/brand'
+import { setMoney } from '@shared/domain'
+import { BRAND, companyLogo, POWERED_BY } from '@/config/brand'
 import { go, href, useRoute } from '@/core/router'
+import { ConnectionBanner } from '@/core/backend/components/ConnectionBanner'
 import { accessGuard, useBooks } from '@/core/store/context'
 import { BrandMark, Button, cls, Icon, Logo, useSheets, useToast } from '@/ui'
 import { Assistant } from './Assistant'
 import { BellButton, DesktopAlerts } from './Notifications'
-import { FEATURES, type FeatureRouteProps } from './features'
+import { ProfileButton } from './Profile'
+import { FEATURES, type FeatureRouteProps, type ScreenId } from './features'
 import { Account, MoreMenuSheet, NavList } from './Navigation'
+import { ApiActivity } from './ApiActivity'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PageLoading } from './Loading'
 import { useAccess } from './useAccess'
 
 /** One lazily loaded component per screen, made once. */
-const SCREENS = Object.fromEntries(FEATURES.map((f) => [f.id, lazy(f.load)])) as Record<PageId, LazyExoticComponent<ComponentType<FeatureRouteProps>>>
+const SCREENS = Object.fromEntries(FEATURES.map((f) => [f.id, lazy(f.load)])) as Record<ScreenId, LazyExoticComponent<ComponentType<FeatureRouteProps>>>
 
 type Motion = 'fade' | 'push' | 'pop'
 
@@ -30,7 +33,7 @@ function usePrefetch(loads: (() => Promise<unknown>)[]) {
 
 /** Sidebar on wide screens, top bar and tab bar on phones, and the current screen. */
 export function Shell() {
-  const { db, notice, clearNotice, signOut } = useBooks()
+  const { db, notice, clearNotice, signOut, session } = useBooks()
   const sheets = useSheets()
   const toast = useToast()
   const { level, allowed, tabs, first } = useAccess()
@@ -64,10 +67,13 @@ export function Shell() {
     window.scrollTo(0, 0)
   }, [pageKey])
 
+  const me = db.users.find((u) => u.id === session.userId)
   if (!first || !feature) {
     return (
       <div className="splash">
-        <p>Your role has no access to any screen yet. Ask your admin to update it.</p>
+        <p>{me && !me.employeeId
+          ? 'Your login is not linked to an employee yet, and your role opens no screen. Ask your admin to link your login to your employee record (Administration → People), so you get My work.'
+          : 'Your role has no access to any screen yet. Ask your admin to update it.'}</p>
         <Button variant="secondary" onClick={signOut}>Sign out</Button>
       </div>
     )
@@ -79,15 +85,16 @@ export function Shell() {
   setMoney(co.tax?.currency)
   return (
     <div className="shell">
+      <ApiActivity />
       <aside className="side">
         <a className="brand" href={href(first.id)}>
-          <Logo height={64} src={co.logo} light />
+          <Logo height={64} src={companyLogo(co)} light />
           <span className="brand-text">
             <b>{co.name || 'Your company'}</b>
             <span>{co.tagline}</span>
           </span>
         </a>
-        <div className="side-tools"><BellButton dark /></div>
+        <div className="side-tools"><BellButton dark /><ProfileButton dark /></div>
         <nav aria-label="Sections"><NavList current={current} /></nav>
         <div className="powered"><BrandMark size={18} /><span><b>{BRAND}</b> · by {POWERED_BY}</span></div>
         <Account />
@@ -95,16 +102,17 @@ export function Shell() {
 
       <header className="topbar">
         <div className="brand">
-          <Logo height={36} src={co.logo} light />
+          <Logo height={36} src={companyLogo(co)} light />
           <b>{co.name || 'Your company'}</b>
         </div>
-        <BellButton dark />
+        <div className="top-tools"><BellButton dark /><ProfileButton dark /></div>
       </header>
 
       <AutoReminders />
       <DesktopAlerts />
       <Assistant />
       <main className="main">
+        <ConnectionBanner />
         <div className={cls('page', nav.motion, readonly && 'readonly')} key={pageKey}>
           {readonly && feature.id !== 'my-work' && <div className="view-only" role="note">View only. Your role cannot make changes on this screen.</div>}
           <ErrorBoundary screen>

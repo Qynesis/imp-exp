@@ -101,7 +101,11 @@ parcel delivered ──► (optional) recordDelivery via = 'courier', parcelId �
   - Rate-limit sending to 30 messages per minute per tenant.
   - Respect opt-out: dealers with `noMessages` in custom fields, or a stop list (Phase 3).
 
-## 6.5 Subscription payments (SSLCommerz)
+## 6.5 Subscription payments (SSLCommerz): not used by the app now
+
+The app no longer has a subscription screen and never blocks a company for not paying (04 §4.14).
+The flow below still exists on the server and is kept only for records; leave it out of the NestJS
+build unless paid plans come back.
 
 `shared/billing/index.ts` has `startCheckout()` and `validatePayment()`. They take an injectable `fetch`.
 
@@ -126,7 +130,7 @@ For the NestJS backend:
 - move read state to a `NotificationRead(userId, noticeId, readAt)` table so it follows the person across devices;
 - let the scheduler send the urgent ones (`tone: 'warn'`) as a daily WhatsApp/SMS digest to the owner, through the messaging queue.
 
-**Assistant**: `POST /api/assistant/chat { messages: [{ role, text }] }` → `{ reply, used, ai }`.
+**Assistant** (the "Ask" chat; the separate AI analyst in Business insights was removed): `POST /api/assistant/chat { messages: [{ role, text }] }` → `{ reply, used, ai }`.
 - The tools in `shared/assistant/tools.ts` are read-only and filtered by the person's role (`toolsFor`). A tool for a screen the role cannot open is refused even if the model asks for it.
 - With `ANTHROPIC_API_KEY` set, `server/assistant.ts` runs a short tool loop on `claude-opus-5-5`:
   - the official `@anthropic-ai/sdk`;

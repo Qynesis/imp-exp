@@ -1,4 +1,5 @@
 import { Barcode } from '@/components/barcode/Barcode'
+import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { byId, fdate, fmt, invoiceDelivery, type Db, type Delivery } from '@shared/domain'
 
 /** The challan for one delivery: only what went this time, and what is still to come on the bill. */
@@ -11,7 +12,7 @@ export function DeliveryChallan({ db, x }: { db: Db; x: Delivery }) {
     <div className="invoice">
       <div className="inv-top">
         <div className="inv-brand">
-          {co.logo && <img className="inv-logo" src={co.logo} alt="" />}
+          <img className="inv-logo" src={companyLogo(co)} alt={co.name || COMPANY_NAME} />
           <div><div className="inv-co">{co.name || 'Your company'}</div><div className="inv-muted">{[co.address, co.phone].filter(Boolean).join(' · ')}</div></div>
         </div>
         <div className="inv-right"><div className="inv-title">Delivery challan</div><div className="inv-muted">{x.id} · {fdate(x.date)}</div><div className="inv-muted">Against bill {x.invoiceId}</div><Barcode className="inv-barcode" value={x.id} height={30} /></div>

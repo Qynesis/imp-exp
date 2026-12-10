@@ -6,16 +6,16 @@ import { useBooks } from '@/core/store/context'
 import { Button, Card, Field, Icon, Pill, useSheets } from '@/ui'
 import { ParcelDetailSheet } from './ParcelDetailSheet'
 import { parcelStatusText, parcelTone } from './parcelTone'
-import { enabledCouriers, useCourier } from './useCourier'
+import { enabledCouriers, REAL_COURIERS, useCourier } from './useCourier'
 
 /** Look up any parcel by tracking code or consignment number: ours first, then the courier. */
 export function TrackPanel() {
   const { db } = useBooks()
   const sheets = useSheets()
   const { track } = useCourier()
-  const couriers = enabledCouriers(db).filter(canTrack)
-  if (!couriers.length) couriers.push('demo')
-  const [provider, setProvider] = useState<CourierProvider>(couriers[0] || 'demo')
+  const mine = enabledCouriers(db).filter(canTrack)
+  const couriers = mine.length ? mine : REAL_COURIERS.filter(canTrack)
+  const [provider, setProvider] = useState<CourierProvider>(couriers[0])
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<TrackResult | null>(null)

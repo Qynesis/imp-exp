@@ -1,0 +1,122 @@
+/* Workspace on the real backend: reuses the app shell (layout.css); only the extras live here. */
+.ws .page { display: flex; flex-direction: column; gap: 20px; }
+
+/* ---------- sidebar: open / collapse (state from useSidebar) ---------- */
+.ws { --rail: 76px; --side-now: var(--side-w); overflow-x: clip; }
+.ws .side { width: var(--side-now); padding: 18px 12px 14px; transition: width 0.32s var(--ease), transform 0.32s var(--ease); z-index: 50; overflow-x: hidden; }
+.ws .main { margin-left: var(--side-now); min-width: 0; transition: margin-left 0.32s var(--ease); }
+
+.ws .side-head { display: flex; align-items: center; gap: 6px; padding: 0 2px 14px; }
+.ws .side-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; padding: 0; }
+/* the Star Bangla logo is about 2:1, so the tile is wide */
+.ws .side-logo { flex: none; display: grid; place-items: center; width: 76px; height: 44px; border-radius: 11px; background: #fff; overflow: hidden; }
+.ws .side-logo img { width: 100%; height: 100%; object-fit: contain; padding: 3px 5px; }
+.ws .brand-text { min-width: 0; }
+.ws .brand-text b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws .brand-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.side-toggle, .menu-btn {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+  border: 0; background: transparent; color: var(--side-text); cursor: pointer; transition: background 0.2s, color 0.2s;
+}
+.side-toggle:hover, .menu-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.side-toggle:focus-visible, .menu-btn:focus-visible, .ws .nav-item:focus-visible { outline: 2px solid #f5b83d; outline-offset: 2px; }
+.ws .side-toggle.on-phone { display: none; }
+
+.ws .nav-item { white-space: nowrap; }
+.ws .nav-label { overflow: hidden; text-overflow: ellipsis; }
+.ws .powered span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ws .account { gap: 8px; }
+.ws .account-who { min-width: 0; flex: 1; }
+.ws .account-who b, .ws .account-who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws .signout { flex: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.ws .signout:disabled { opacity: 0.6; cursor: progress; }
+.side-backdrop { display: none; }
+.topbar-page { margin-left: auto; font-size: 13px; color: var(--side-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* wide screens: fold to an icon rail */
+@media (min-width: 861px) {
+  .ws.side-collapsed { --side-now: var(--rail); }
+  .ws.side-collapsed .side-head { flex-direction: column; gap: 10px; padding-bottom: 10px; }
+  .ws.side-collapsed .side-brand { flex: none; }
+  .ws.side-collapsed .side-logo { width: 52px; height: 32px; border-radius: 9px; }
+  .ws.side-collapsed .side-logo img { padding: 2px 3px; }
+  .ws.side-collapsed .brand-text,
+  .ws.side-collapsed .nav-label,
+  .ws.side-collapsed .nav-title,
+  .ws.side-collapsed .powered span,
+  .ws.side-collapsed .account-who,
+  .ws.side-collapsed .signout-label { display: none; }
+  .ws.side-collapsed .side-toggle.on-wide svg { transform: scaleX(-1); }
+  .ws.side-collapsed .nav-group + .nav-group { border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 8px; padding-top: 8px; }
+  .ws.side-collapsed .nav-item { justify-content: center; padding: 10px 0; }
+  .ws.side-collapsed .powered { justify-content: center; padding: 10px 0 0; }
+  .ws.side-collapsed .account { flex-direction: column; padding: 12px 0 0; }
+  .ws.side-collapsed .signout { padding: 8px; }
+}
+
+/* phones and small tablets: the sidebar is a drawer */
+@media (max-width: 860px) {
+  .ws .side {
+    display: flex; width: min(300px, 86vw); transform: translateX(-104%); z-index: 70;
+    box-shadow: none; visibility: hidden; transition: transform 0.32s var(--ease), visibility 0s linear 0.32s;
+  }
+  .ws.side-open .side { transform: none; visibility: visible; box-shadow: 0 0 40px rgba(0, 0, 0, 0.35); transition: transform 0.32s var(--ease), visibility 0s; }
+  .ws .side-toggle.on-wide { display: none; }
+  .ws .side-toggle.on-phone { display: grid; }
+  .ws .side-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 65; background: rgba(10, 20, 18, 0.45);
+    opacity: 0; pointer-events: none; transition: opacity 0.3s;
+  }
+  .ws.side-open .side-backdrop { opacity: 1; pointer-events: auto; }
+  .ws .main { margin-left: 0; padding-bottom: 40px; }
+  .shell.ws > .topbar { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
+  .ws .topbar .brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; }
+  .ws .topbar .side-logo { width: 62px; height: 34px; border-radius: 9px; }
+  .ws .topbar .side-logo img { padding: 2px 4px; }
+  .ws .topbar .brand b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws .menu-btn { margin-left: -6px; }
+}
+@media (max-width: 420px) { .topbar-page { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ws .side, .ws .main, .ws .side-backdrop { transition: none; } }
+
+.ws-msg { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 14px; }
+.ws-msg.err { background: #fdecec; color: #9b1c1c; }
+.ws-msg.ok { background: #e8f6ef; color: #145c3a; }
+
+.ws-form { display: flex; flex-direction: column; gap: 14px; padding: 0 20px 20px; }
+.ws-form .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ws-pad { padding: 0 20px 20px; }
+.ws-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 0 20px 14px; }
+.ws-bar .in { max-width: 320px; }
+.ws-row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ws-perms { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ws-perms td { padding: 6px 0; border-top: 1px solid var(--line-soft); }
+.ws-perms select { min-width: 110px; }
+.ws-scan-result { padding: 14px 16px; border-radius: 12px; background: var(--fill); }
+.ws-scan-result.bad { background: #fdecec; color: #9b1c1c; }
+.ws-scan-result.good { background: #e8f6ef; color: #145c3a; }
+
+/* business-area screens (kit.tsx) */
+.ws-note { margin: 0; padding: 10px 20px 16px; font-size: 13px; color: var(--muted); }
+.ws-tabs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ws-figures { margin-top: 0; }
+.ws-figures .t-warn { color: var(--warn, #b45309); }
+.ws-figures .t-good { color: var(--good, #0f766e); }
+.ws-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 860px) { .ws-split { grid-template-columns: 1fr; } }
+
+/* bill lines in the invoice sheet */
+.lines-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+.lines-table th { text-align: left; font: 600 12.5px var(--font); color: var(--muted); padding: 0 6px 6px; }
+.lines-table td { padding: 4px 6px; vertical-align: middle; }
+.lines-table td:first-child { width: 44%; }
+.lines-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ws-row-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .lines-table thead { display: none; }
+  .lines-table tr { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+  .lines-table td:first-child { grid-column: 1 / -1; width: auto; }
+}
+.muted-line { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; }

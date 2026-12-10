@@ -61,7 +61,7 @@ export default function GarmentsPage() {
               </motion.p>
               <motion.div className="px-actions" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.2 }}>
                 <a className="px-btn" href="#/signup/garments">Start free, set up for garments <Icon name="arrowRight" size={18} /></a>
-                <a className="px-btn px-btn-ghost" href="#/signin">Try the demo</a>
+                <a className="px-btn px-btn-ghost" href="#/signin">Sign in</a>
               </motion.div>
             </div>
             <motion.div className="px-hero-cards one" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.15 }}>
@@ -138,10 +138,10 @@ export default function GarmentsPage() {
               <div className="px-banner-shade center" />
               <div className="px-closing-copy">
                 <h2>Set up your factory in an afternoon</h2>
-                <p>Start free with the garments fields switched on, or open the demo to look around first.</p>
+                <p>Start free with the garments fields switched on, or sign in to your company’s books.</p>
                 <div className="px-actions">
                   <a className="px-btn px-btn-light" href="#/signup/garments">Start your free trial <Icon name="arrowRight" size={18} /></a>
-                  <a className="px-btn px-btn-clear" href="#/signin">Try the demo</a>
+                  <a className="px-btn px-btn-clear" href="#/signin">Sign in</a>
                 </div>
               </div>
             </Reveal>
