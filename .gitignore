@@ -26,7 +26,12 @@ dist-ssr
 # company books saved by the server
 server/data
 .vercel
+
+# secrets: never commit env files (the example stays)
 .env
+.env.*
+*.env
+!.env.example
 
 # server build output
 dist-server
