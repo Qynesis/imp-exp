@@ -16,7 +16,9 @@
 
 /* ---------- sell ---------- */
 .lines { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.lines-head, .line { display: grid; grid-template-columns: minmax(0, 1fr) 84px 104px 110px 38px; gap: 10px; align-items: center; padding: 10px 14px; }
+.lines-head, .line { display: grid; grid-template-columns: minmax(0, 1fr) 76px 96px 96px 104px 38px; gap: 10px; align-items: center; padding: 10px 14px; }
+.line.free { background: color-mix(in srgb, var(--brand-soft) 45%, transparent); }
+.line .free-tag { justify-self: end; font-size: 12px; font-weight: 600; color: var(--muted); }
 .lines-head { background: var(--fill); font-size: 13px; font-weight: 600; color: var(--muted); }
 .lines-head span:nth-child(n + 2) { text-align: right; }
 .line { border-top: 1px solid var(--line-soft); animation: rise 0.4s var(--ease) both; }

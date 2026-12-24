@@ -1,7 +1,7 @@
-import { byId, fdate, fmt, invSubtotal, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
+import { byId, fdate, officeCostHead, officeCostWhat, fmt, invSubtotal, lineAmount, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
 import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { Barcode } from '@/components/barcode/Barcode'
-import { OFFICE_COST_LABEL, type InvoiceCopy } from './invoiceCopy'
+import type { InvoiceCopy } from './invoiceCopy'
 
 type DocInvoice = Pick<Invoice, 'id' | 'status' | 'date' | 'dealerId' | 'terms' | 'lines' | 'discount' | 'received'> & Partial<Pick<Invoice, 'taxes' | 'officeCosts' | 'officeNote' | 'approval' | 'soldBy'>>
 
@@ -71,10 +71,10 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
             const p = byId(db.products, l.productId)
             return (
               <tr key={i}>
-                <td>{p?.name || l.name}</td>
+                <td>{p?.name || l.name}{l.free && <span className="inv-muted"> · {l.free === 'gift' ? 'Gift' : 'Replacement'}, free</span>}</td>
                 <td className="r">{fmt(l.qty)} {p?.unit || l.unit}</td>
-                <td className="r">{fmt(l.price)}</td>
-                <td className="r">{fmt(l.qty * l.price)}</td>
+                <td className="r">{l.free ? '—' : fmt(l.price)}</td>
+                <td className="r">{l.free ? 'Free' : <>{fmt(lineAmount(l))}{l.discount ? <div className="inv-muted">less {fmt(l.discount)}</div> : null}</>}</td>
               </tr>
             )
           })}
@@ -113,7 +113,7 @@ function OfficePart({ db, inv, total }: { db: Db; inv: DocInvoice; total: number
         <thead><tr><th>Company cost of this sale</th><th>Paid by</th><th className="r">Amount</th></tr></thead>
         <tbody>
           {costs.map((c, i) => (
-            <tr key={i}><td>{OFFICE_COST_LABEL[c.kind]}{c.label ? ` · ${c.label}` : ''}</td><td>{c.method}</td><td className="r">{fmt(c.amount)}</td></tr>
+            <tr key={i}><td>{[officeCostHead(c), officeCostWhat(c)].filter(Boolean).join(' · ')}</td><td>{c.method}</td><td className="r">{fmt(c.amount)}</td></tr>
           ))}
           {!costs.length && <tr><td colSpan={3} className="inv-muted">No company costs on this bill</td></tr>}
         </tbody>

@@ -13,6 +13,7 @@ import { TripDetailSheet } from '@/features/transport/sheets/TripDetailSheet'
 import { TripSheet } from '@/features/transport/sheets/TripSheet'
 import { Button, Field, Icon, Pill, Sheet, useConfirm, usePrint, useSheetItem, useSheets, useToast, type SheetComponent } from '@/ui'
 import { InvoiceCopies, InvoiceDoc } from '../InvoiceDoc'
+import { ReplacementsSheet } from './ReplacementsSheet'
 import type { InvoiceCopy } from '../invoiceCopy'
 
 /** A bill: print or send it, see what has been delivered or returned, and deliver the rest. */
@@ -109,6 +110,7 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
             <Pill tone={dl.status === 'delivered' ? 'good' : dl.status === 'partial' ? 'info' : 'warn'}>{dl.status === 'delivered' ? 'Delivered in full' : dl.status === 'partial' ? 'Part delivered' : 'Waiting for delivery'}</Pill>
             {canEdit && dl.remainingUnits > 0 && <button type="button" className="link" onClick={() => sheets.open(CloseRestSheet, { invoiceId: inv.id })}>Close the rest</button>}
             {canEdit && dl.lines.some((l) => l.returnable > 0) && <button type="button" className="link" onClick={() => sheets.open(ReturnSheet, { invoiceId: inv.id })}>Record a return</button>}
+            {canEdit && !inv.sample && <button type="button" className="link" onClick={() => sheets.open(ReplacementsSheet, { invoiceId: inv.id })}>{inv.lines.some((l) => l.free === 'replacement') ? 'Edit replacements' : 'Give a replacement'}</button>}
           </div>
           <div className="rows flush">
             {dl.lines.map((l) => (
@@ -119,6 +121,20 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
               </div>
             ))}
           </div>
+          {inv.lines.some((l) => l.free === 'replacement') && (
+            <div className="rows flush">
+              {inv.lines.filter((l) => l.free === 'replacement').map((l, i) => {
+                const ret = l.returnId ? byId(db.returns || [], l.returnId) : undefined
+                return (
+                  <div key={i} className="row">
+                    <span className="name normal">Replacement · {l.name || byId(db.products, l.productId)?.name}</span>
+                    <span className="meta">given {fdate(l.date || inv.date)}{ret ? ` · for the ${ret.condition === 'damaged' ? 'damaged' : 'returned'} goods of ${fdate(ret.date)}` : ''}</span>
+                    <span className="amt">{fmt(l.qty)} {l.unit || byId(db.products, l.productId)?.unit}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
           {(db.deliveries || []).some((x) => x.invoiceId === inv.id && !x.cancelled) && (
             <div className="chips delivery-trail">
               {(db.deliveries || []).filter((x) => x.invoiceId === inv.id && !x.cancelled).map((x) => (
@@ -145,7 +161,9 @@ function shortOf(db: Db, inv: Invoice): string {
   for (const l of inv.lines) {
     const p = byId(db.products, l.productId)
     if (!p) return 'One of the products no longer exists. Edit the bill first.'
-    if (l.qty > availableQty(db, p)) return `Only ${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} of ${p.name} is free to sell. Edit the bill or add stock first.`
+    // sold and free lines of one product together
+    const qty = inv.lines.filter((x) => x.productId === l.productId).reduce((s, x) => s + x.qty, 0)
+    if (qty > availableQty(db, p)) return `Only ${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} of ${p.name} is free to sell. Edit the bill or add stock first.`
   }
   return ''
 }

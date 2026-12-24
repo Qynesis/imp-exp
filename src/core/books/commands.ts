@@ -157,7 +157,7 @@ export const commands: { [K in ActionName]?: Cmd<K> } = {
     const d = p.data
     const body = {
       dealerId: d.dealerId, date: d.date, soldById: d.soldBy || undefined, terms: d.terms, discount: d.discount, received: d.received, method: d.method,
-      lines: d.lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })), taxes: d.taxes, final: p.final, submit: p.submit || undefined, deliverNow: p.deliverNow, quoteId: p.quoteId ? ref(db, 'quotes', p.quoteId) : undefined,
+      lines: d.lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price, discount: l.discount || undefined, free: l.free, returnId: l.returnId ? ref(db, 'returns', l.returnId) : undefined })), taxes: d.taxes, final: p.final, submit: p.submit || undefined, deliverNow: p.deliverNow, quoteId: p.quoteId ? ref(db, 'quotes', p.quoteId) : undefined,
       officeCosts: d.officeCosts?.length ? d.officeCosts : undefined, officeNote: d.officeNote || undefined,
     }
     // a bill not yet final (draft, waiting for approval, declined) is changed in place
@@ -167,13 +167,14 @@ export const commands: { [K in ActionName]?: Cmd<K> } = {
   removeFactoryOrder: (id, db) => ({ method: 'DELETE', url: `factory-orders/${e(ref(db, 'factoryOrders', id))}` }),
   approveInvoice: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.id))}/approve`, body: { date: p.date, note: p.note || undefined } }),
   declineInvoice: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.id))}/decline`, body: { reason: p.reason } }),
+  saveReplacements: (p, db) => ({ method: 'PUT', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/replacements`, body: { date: p.date, lines: p.lines.map((l) => ({ productId: l.productId, qty: l.qty, returnId: l.returnId ? ref(db, 'returns', l.returnId) : undefined, date: l.date })) } }),
   removeInvoice: (id, db) => ({ method: 'DELETE', url: `invoices/${e(ref(db, 'invoices', id))}` }),
   recordDelivery: (p, db) => ({ method: 'POST', url: 'deliveries', body: { ...omit(p, 'cancelled', 'credit', 'sample', 'date'), date: p.date, invoiceId: ref(db, 'invoices', p.invoiceId), tripId: p.tripId ? ref(db, 'trips', p.tripId) : undefined } }),
   undoDelivery: (id, db) => ({ method: 'DELETE', url: `deliveries/${e(ref(db, 'deliveries', id))}` }),
   closeRemainder: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/close-remainder`, body: { date: p.date, credit: p.credit, note: p.note } }),
   recordReturn: (p, db) => ({ method: 'POST', url: 'returns', body: { ...omit(p, 'sample'), invoiceId: ref(db, 'invoices', p.invoiceId) } }),
   saveQuote: (p, db) => {
-    const body = { date: p.date, dealerId: p.dealerId, soldById: p.soldBy || undefined, terms: p.terms, discount: p.discount, validUntil: p.validUntil || undefined, note: p.note, lines: p.lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })) }
+    const body = { date: p.date, dealerId: p.dealerId, soldById: p.soldBy || undefined, terms: p.terms, discount: p.discount, validUntil: p.validUntil || undefined, note: p.note, lines: p.lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price, discount: l.discount || undefined, free: l.free, returnId: l.returnId ? ref(db, 'returns', l.returnId) : undefined })) }
     return has(db, 'quotes', p.id) ? { method: 'PUT', url: `quotes/${e(ref(db, 'quotes', p.id))}`, body } : { method: 'POST', url: 'quotes', body }
   },
   setQuoteStatus: (p, db) => ({ method: 'POST', url: `quotes/${e(ref(db, 'quotes', p.id))}/status`, body: omit(p, 'id') }),

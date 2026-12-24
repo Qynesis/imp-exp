@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import {
-  addDays, addMonths, expenseAccountCalc, expenseAccountTotals, expenseHeads, expenseRows, fdate, fmonth, FREQUENCIES, sum, thisMonth, tk, todayISO, type ISODate,
+  addDays, addMonths, byId, expenseAccountCalc, salesCostRows, expenseAccountTotals, expenseHeads, expenseRows, fdate, fmonth, FREQUENCIES, sum, thisMonth, tk, todayISO, type ISODate,
 } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { ClipButton } from '@/components/attachments/Attachments'
+import { downloadCsv } from '@/components/downloadCsv'
 import { PageHead } from '@/components/PageHead'
 import { go } from '@/core/router'
 import { accessGuard, useBooks } from '@/core/store/context'
@@ -13,8 +14,9 @@ import { AccountHeadSheet } from './sheets/AccountHeadSheet'
 import { ExpenseAccountDetailSheet } from './sheets/ExpenseAccountDetailSheet'
 import { ExpenseAccountSheet } from './sheets/ExpenseAccountSheet'
 import { ExpenseEntrySheet } from './sheets/ExpenseEntrySheet'
+import { ViewInvoiceSheet } from '@/features/sales/sheets/ViewInvoiceSheet'
 
-type Tab = 'ledger' | 'regular' | 'heads'
+type Tab = 'ledger' | 'sales' | 'regular' | 'heads'
 type Range = 'month' | 'last' | 'year' | 'custom'
 
 const rangeOf = (r: Range, custom: [ISODate, ISODate]): [ISODate, ISODate] => {
@@ -32,7 +34,7 @@ const rangeOf = (r: Range, custom: [ISODate, ISODate]): [ISODate, ISODate] => {
 export default function ExpensesPage({ params: [param = ''] }: FeatureRouteProps) {
   const { db } = useBooks()
   const sheets = useSheets()
-  const tab: Tab = param === 'regular' || param === 'heads' ? param : 'ledger'
+  const tab: Tab = param === 'regular' || param === 'heads' || param === 'sales' ? param : 'ledger'
   const totals = expenseAccountTotals(db)
   const month = expenseRows(db, thisMonth() + '-01', todayISO())
   const byHead = new Map<string, number>()
@@ -54,9 +56,10 @@ export default function ExpensesPage({ params: [param = ''] }: FeatureRouteProps
         <Stat icon="chart" label="Biggest head this month" value={top ? top[0] : '—'} sub={top ? tk(top[1]) : 'Nothing spent yet'} />
       </div>
       <Segmented<Tab> label="Expenses section" value={tab} onChange={(t) => go(t === 'ledger' ? 'expenses' : 'expenses/' + t)} options={[
-        { value: 'ledger', label: 'Expense ledger' }, { value: 'regular', label: `Regular (${totals.rows.length})` }, { value: 'heads', label: 'Heads' },
+        { value: 'ledger', label: 'Expense ledger' }, { value: 'sales', label: 'Sales costs' }, { value: 'regular', label: `Regular (${totals.rows.length})` }, { value: 'heads', label: 'Heads' },
       ]} />
       {tab === 'ledger' && <Ledger />}
+      {tab === 'sales' && <SalesCosts />}
       {tab === 'regular' && <Regular />}
       {tab === 'heads' && <Heads />}
     </>
@@ -84,17 +87,7 @@ function Ledger() {
       <Card icon="receipt" title={head ? `${head}: every entry` : 'Every expense'} sub={`${fdate(from)} to ${fdate(to)} · ${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} · ${tk(sum(rows, (r) => r.amount))}`}
         action={<div className="tools-right"><Segmented<typeof kind> label="Kind" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All' }, { value: 'one-time', label: 'One-time' }, { value: 'regular', label: 'Regular' }]} /><SearchBox value={q} onChange={setQ} placeholder="Details or head" label="Search expenses" /></div>}>
         <div className="card-body pt0 stack-sm">
-          <div className="chips">
-            {(['month', 'last', 'year', 'custom'] as Range[]).map((r) => (
-              <button key={r} type="button" className={cls('chip sm', range === r && 'on')} onClick={() => setRange(r)}>{{ month: 'This month', last: 'Last month', year: 'This year', custom: 'Choose dates' }[r]}</button>
-            ))}
-            {range === 'custom' && (
-              <span className="date-pair">
-                <input className="in sm" type="date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} aria-label="From" />
-                <input className="in sm" type="date" value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} aria-label="To" />
-              </span>
-            )}
-          </div>
+          <RangeChips range={range} setRange={setRange} custom={custom} setCustom={setCustom} />
           <div className="chips head-chips">
             <button type="button" className={cls('chip', !head && 'on')} onClick={() => setHead('')}>All heads <b>{tk(sum(all, (r) => r.amount))}</b></button>
             {[...heads.entries()].sort((a, b) => b[1] - a[1]).map(([h, amt]) => (
@@ -122,6 +115,86 @@ function Ledger() {
             ]} />
         </Card>
       )}
+    </div>
+  )
+}
+
+/** The date chips every period view shares. */
+function RangeChips({ range, setRange, custom, setCustom }: { range: Range; setRange: (r: Range) => void; custom: [ISODate, ISODate]; setCustom: (c: [ISODate, ISODate]) => void }) {
+  return (
+    <div className="chips">
+      {(['month', 'last', 'year', 'custom'] as Range[]).map((r) => (
+        <button key={r} type="button" className={cls('chip sm', range === r && 'on')} onClick={() => setRange(r)}>{{ month: 'This month', last: 'Last month', year: 'This year', custom: 'Choose dates' }[r]}</button>
+      ))}
+      {range === 'custom' && (
+        <span className="date-pair">
+          <input className="in sm" type="date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} aria-label="From" />
+          <input className="in sm" type="date" value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} aria-label="To" />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * #/expenses/sales: what selling cost the company in a period, in one click. The company costs booked
+ * from approved bills (transport, COD charge, loading… under the heads picked on the bill), and apart
+ * from them the replacements and gifts given on bills, at cost (they leave stock, not the cashbook).
+ */
+function SalesCosts() {
+  const { db } = useBooks()
+  const sheets = useSheets()
+  const [range, setRange] = useState<Range>('month')
+  const [custom, setCustom] = useState<[ISODate, ISODate]>([thisMonth() + '-01', todayISO()])
+  const [head, setHead] = useState('')
+  const [from, to] = rangeOf(range, custom)
+  const all = salesCostRows(db, from, to)
+  const paid = all.filter((r) => r.source === 'expense')
+  const free = all.filter((r) => r.source === 'free')
+  const heads = new Map<string, { amount: number; count: number; free: boolean }>()
+  for (const r of all) {
+    const h = heads.get(r.head) || { amount: 0, count: 0, free: r.source === 'free' }
+    h.amount += r.amount
+    h.count++
+    heads.set(r.head, h)
+  }
+  const rows = head ? all.filter((r) => r.head === head) : all
+  const bills = new Set(all.map((r) => r.invoiceId)).size
+  const download = () => downloadCsv(`sales-costs-${from}-${to}.csv`, ['Date', 'Bill', 'Dealer', 'Head', 'Details', 'Paid by', 'Amount', 'Kind'],
+    rows.map((r) => [r.date, r.invoiceId, byId(db.dealers, r.dealerId)?.name || '', r.head, r.details, r.method, r.amount, r.source === 'free' ? 'Goods given free (at cost)' : 'Expense']))
+  return (
+    <div className="stack">
+      <div className="stats">
+        <Stat icon="wallet" label="Sales costs paid" value={tk(sum(paid, (r) => r.amount))} sub={`${paid.length} entr${paid.length === 1 ? 'y' : 'ies'} · in the cashbook`} />
+        <Stat icon="tag" label="Replacements and gifts (at cost)" value={tk(sum(free, (r) => r.amount))} sub={`${free.length} line(s) · out of stock, in cost of sales`} />
+        <Stat icon="receipt" label="Bills with sales costs" value={String(bills)} sub={`${fdate(from)} to ${fdate(to)}`} />
+        <Stat icon="chart" label="All sales costs" value={tk(sum(all, (r) => r.amount))} />
+      </div>
+      <Card icon="pie" title="Summary by head" sub="Click a head for its entries." action={<Button size="sm" variant="secondary" icon="download" onClick={download}>Download</Button>}>
+        <div className="card-body pt0 stack-sm">
+          <RangeChips range={range} setRange={setRange} custom={custom} setCustom={setCustom} />
+        </div>
+        <DataTable rows={[...heads.entries()].sort((a, b) => b[1].amount - a[1].amount).map(([h, x]) => ({ h, ...x }))} rowKey={(x) => x.h} onRow={(x) => setHead(head === x.h ? '' : x.h)}
+          empty="No sales costs in this period."
+          columns={[
+            { label: 'Head', primary: true, render: (x) => <span className="two-line"><b>{x.h}</b><small className="t-muted">{x.free ? 'Goods given free, at cost' : 'Expense'}</small></span> },
+            { label: 'Entries', align: 'right', render: (x) => x.count },
+            { label: 'Amount', align: 'right', render: (x) => <b className={cls(head === x.h && 't-warn')}>{tk(x.amount)}</b> },
+          ]} />
+      </Card>
+      <Card icon="receipt" title={head ? `${head}: every entry` : 'Every sales cost'} sub={`${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} · ${tk(sum(rows, (r) => r.amount))}`}
+        action={head ? <Button size="sm" variant="ghost" onClick={() => setHead('')}>Show all heads</Button> : undefined}>
+        <DataTable pageSize={25} rows={rows} rowKey={(r) => r.id} empty="Nothing here."
+          onRow={(r) => { if (byId(db.invoices, r.invoiceId)) sheets.open(ViewInvoiceSheet, { invoiceId: r.invoiceId }) }}
+          columns={[
+            { label: 'Date', render: (r) => <span className="nowrap">{fdate(r.date)}</span> },
+            { label: 'Bill', primary: true, render: (r) => <span className="two-line"><b>{r.invoiceId}</b><small className="t-muted">{byId(db.dealers, r.dealerId)?.name}</small></span> },
+            { label: 'Head', render: (r) => <span className="two-line"><span>{r.head}</span><small><Pill tone={r.source === 'free' ? 'info' : 'neutral'}>{r.source === 'free' ? 'Free goods' : 'Expense'}</Pill></small></span> },
+            { label: 'Details', render: (r) => <span className="t-muted">{r.details}</span> },
+            { label: 'Paid by', render: (r) => <span className="t-muted">{r.method}</span> },
+            { label: 'Amount', align: 'right', render: (r) => <b className="nowrap">{tk(r.amount)}</b> },
+          ]} />
+      </Card>
     </div>
   )
 }
@@ -161,12 +234,12 @@ function Heads() {
   const own = db.accountHeads || []
   const heads = expenseHeads(db).map((h) => ({ h, own: own.find((x) => x.name === h), month: sum(rows.filter((r) => r.head === h), (r) => r.amount), regular: (db.expenseAccounts || []).filter((a) => a.head === h).length }))
   return (
-    <Card icon="layers" title="Expense heads" sub="Group costs the way your accountant wants. Click a head to see every entry."
+    <Card icon="layers" title="Expense heads" sub="Group costs the way your accountant wants. Mark a head as a sales cost to pick it on invoices."
       action={<Button size="sm" icon="plus" onClick={() => sheets.open(AccountHeadSheet, {})}>Add head</Button>}>
       <DataTable rows={heads} rowKey={(x) => x.h}
         columns={[
           { label: 'Code', render: (x) => <span className="mono">{x.own?.code || 'built-in'}</span> },
-          { label: 'Head', primary: true, render: (x) => <span className="two-line"><b>{x.h}</b>{x.own?.note && <small className="t-muted">{x.own.note}</small>}</span> },
+          { label: 'Head', primary: true, render: (x) => <span className="two-line"><b>{x.h}{x.own?.salesCost && <span className="test-tag">on invoices</span>}</b>{x.own?.note && <small className="t-muted">{x.own.note}</small>}</span> },
           { label: 'Regular accounts', align: 'right', render: (x) => x.regular || '' },
           { label: 'This month', align: 'right', render: (x) => (x.month ? <b>{tk(x.month)}</b> : <span className="t-muted">—</span>) },
           { label: '', align: 'right', render: (x) => (x.own ? <Button size="sm" variant="ghost" onClick={() => sheets.open(AccountHeadSheet, { headId: x.own!.id })}>Edit</Button> : '') },

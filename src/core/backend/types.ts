@@ -248,7 +248,7 @@ export interface AttachBody {
 
 // ------------------------------------------------------------------------------------------ products
 
-export type ProductKind = 'finished' | 'raw' | 'packaging'
+export type ProductKind = 'finished' | 'raw' | 'packaging' | 'gift'
 export type ProductSource = 'supplier' | 'import' | 'factory' | 'workshop'
 export interface Product {
   id: UUID

@@ -11,12 +11,12 @@ export const AccountHeadSheet: SheetComponent<{ headId?: string }> = ({ headId }
   const [archiving, setArchiving] = useState('')
   const cur = byId(db.accountHeads || [], headId)
   const nextCode = String(6500 + (db.accountHeads || []).length * 10)
-  const [v, , bind] = useForm({ name: cur?.name || '', code: cur?.code || nextCode, group: (cur?.group || 'expense') as string, note: cur?.note || '' })
+  const [v, set, bind] = useForm({ name: cur?.name || '', code: cur?.code || nextCode, group: (cur?.group || 'expense') as string, note: cur?.note || '', salesCost: !!cur?.salesCost })
   return (
     <FormSheet title={cur ? `Edit ${cur.name}` : 'New account head'} crumb="Expenses" submit={cur ? 'Save' : 'Add head'}
       note="Heads group costs in the ledger, profit and loss, and the chart of accounts. Renaming one renames it on every expense too."
       onSubmit={() => {
-        const why = act('saveAccountHead', { id: cur?.id, name: v.name, code: v.code.trim(), group: v.group as 'expense' | 'income', note: v.note.trim() })
+        const why = act('saveAccountHead', { id: cur?.id, name: v.name, code: v.code.trim(), group: v.group as 'expense' | 'income', note: v.note.trim(), salesCost: v.group === 'expense' && v.salesCost ? true : undefined })
         if (why) return why
         toast(cur ? 'Head saved' : `${v.name.trim()} added`)
       }}>
@@ -26,6 +26,9 @@ export const AccountHeadSheet: SheetComponent<{ headId?: string }> = ({ headId }
         <select {...bind('group')}><option value="expense">Expense</option><option value="income">Other income</option></select>
       </Field>
       <Field label="Note"><input {...bind('note')} placeholder="What goes here" /></Field>
+      {v.group === 'expense' && (
+        <label className="check wide"><input type="checkbox" checked={v.salesCost} onChange={(e) => set('salesCost', e.target.checked)} /> A sales cost: offer it on invoices under “Company costs of this sale”. Costs picked there are booked under this head and show in Expenses → Sales costs.</label>
+      )}
       {cur && (
         <div className="field wide danger-zone">
           {archiving && <div className="err" role="alert">{archiving}</div>}

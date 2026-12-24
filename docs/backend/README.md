@@ -50,6 +50,7 @@ The new backend stores each record as a proper relational row. Every change beco
 | 11 | [Bill approval and copies](11-invoice-approval.md) | dealer bills: draft → waiting for approval → approved (final) or declined; office copy with the company's costs (booked as expenses on approval) and customer copy; edit and delete before approval; stock moves only on warehouse delivery |
 | 12 | [Deleting](12-deletes.md) | every delete the app offers, its route and rule; every delete asks "Delete …?" (Delete / Cancel) first – `npm run test:deletes`; the planned DELETE `/factory-orders/:id` |
 | 13 | [My work](13-my-work.md) | My work for every login except the Superadmin; only the Superadmin links logins to employees (admins' too); the backend change: no My work and no PATCH `/me { employeeId }` for the Superadmin |
+| 14 | [Line discount, replacement, gifts, sales-cost heads](14-sales-discount-replace-gift-costs.md) | per-line discount on bills; free replacement lines (against returns or damage) and gift lines from gift-item stock, leaving stock through Delivery; company costs picked from expense heads marked *sales cost*; the Expenses → Sales costs report and GET `/expenses/sales-costs` |
 
 ## Delivery in three phases
 

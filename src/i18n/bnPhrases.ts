@@ -1392,4 +1392,11 @@ export const BN_PHRASES: Record<string, string> = {
   'Sent back': 'ফেরত',
   'Approved this month': 'এ মাসে অনুমোদিত',
   'Replies': 'উত্তর',
+  'Add replacement': 'রিপ্লেস যোগ করুন', 'Add gift': 'গিফট যোগ করুন', 'Add a replacement': 'রিপ্লেস যোগ করুন', 'Add a gift': 'গিফট যোগ করুন',
+  'Replacement': 'রিপ্লেস', 'Gift': 'গিফট', 'No charge': 'বিনামূল্যে', 'Gift item': 'গিফট আইটেম', 'Gift items': 'গিফট আইটেম', 'Add gift item': 'গিফট আইটেম যোগ করুন',
+  'Product given': 'যে পণ্য দেওয়া হলো', 'Replacing': 'যার বদলে', 'Not tied to a return': 'কোনো রিটার্নের সাথে নয়',
+  'Sales costs': 'সেলস খরচ', 'Sales costs paid': 'পরিশোধিত সেলস খরচ', 'Replacements and gifts (at cost)': 'রিপ্লেস ও গিফট (খরচ মূল্যে)',
+  'Bills with sales costs': 'সেলস খরচসহ বিল', 'All sales costs': 'মোট সেলস খরচ', 'Summary by head': 'খাত অনুযায়ী সারাংশ', 'Every sales cost': 'সব সেলস খরচ',
+  'Show all heads': 'সব খাত দেখান', 'Manage cost heads': 'খরচের খাত ঠিক করুন', 'Other – write a name…': 'অন্যান্য – নাম লিখুন…', 'Write the cost name': 'খরচের নাম লিখুন',
+  'Dealer gift': 'ডিলার গিফট', 'Product replacement': 'পণ্য রিপ্লেস', 'Free goods': 'ফ্রি পণ্য', 'Goods given free, at cost': 'ফ্রি দেওয়া পণ্য, খরচ মূল্যে',
 }

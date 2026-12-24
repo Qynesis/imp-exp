@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { addDays, availableQty, isAdmin, invTaxLines, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type OfficeCost, type OfficeCostKind, type SalesQuote } from '@shared/domain'
+import { addDays, availableQty, isAdmin, invTaxLines, invSubtotal, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type InvoiceLine, type OfficeCost, type OfficeCostKind, type SalesQuote, salesCostHeads, officeCostHead, officeCostWhat, OFFICE_COST_HEAD } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { PageHead } from '@/components/PageHead'
 import { ScanBox } from '@/components/barcode/ScanBox'
@@ -8,19 +8,28 @@ import { Button, Card, cls, DataTable, Field, Icon, Pill, Segmented, useConfirm,
 import { parcelDefaults, useCourier } from '@/features/courier/useCourier'
 import { go } from '@/core/router'
 import { InvoiceCopies, InvoiceDoc } from './InvoiceDoc'
-import { OFFICE_COST_LABEL, type InvoiceCopy } from './invoiceCopy'
+import type { InvoiceCopy } from './invoiceCopy'
 import { InvoiceStatus } from './InvoiceStatus'
 import { InvoiceLineSheet } from './sheets/InvoiceLineSheet'
+import { FreeLineSheet } from './sheets/FreeLineSheet'
 import { useMessaging, vars } from '@/features/messages/useMessaging'
 import { QUOTE_TEXT, QUOTE_TONE } from './quoteStatus'
 import { QuoteSheet } from './sheets/QuoteSheet'
 import { ViewInvoiceSheet } from './sheets/ViewInvoiceSheet'
 
 interface CostDraft {
-  kind: OfficeCostKind
+  /** the cost's name, written in (suggested from the sales-cost heads); it becomes the expense head */
+  name: string
+  /** what it was, e.g. "truck to Agrabad" */
   label: string
   amount: string
   method: string
+}
+/** A written name becomes a built-in kind when it is one of their names, otherwise an "other" cost under that head. */
+const costOf = (name: string): Pick<OfficeCost, 'kind' | 'head'> => {
+  const n = name.trim()
+  const kind = (Object.keys(OFFICE_COST_HEAD) as OfficeCostKind[]).find((k) => k !== 'other' && OFFICE_COST_HEAD[k].toLowerCase() === n.toLowerCase())
+  return kind ? { kind } : n ? { kind: 'other', head: n } : { kind: 'other' }
 }
 const COST_METHODS = ['Cash', 'Bank', 'bKash', 'Nagad', 'Rocket', 'Courier deduction']
 
@@ -28,7 +37,20 @@ interface LineDraft {
   productId: string
   qty: string
   price: string
+  /** money off this line: an amount, or a percent such as "5%" */
+  discount: string
+  /** given free: a replacement for returned or damaged goods, or a gift item */
+  free?: InvoiceLine['free']
+  returnId?: string
 }
+/** The line discount in money: "5%" is 5 % of quantity × price. */
+const lineOff = (l: LineDraft) => {
+  const t = l.discount.trim()
+  const gross = num(l.qty) * num(l.price)
+  return Math.round((t.endsWith('%') ? (gross * num(t.slice(0, -1))) / 100 : num(t)) * 100) / 100
+}
+const toDraft = (l: InvoiceLine): LineDraft => ({ productId: l.productId, qty: String(l.qty), price: String(l.price), discount: l.discount ? String(l.discount) : '', free: l.free, returnId: l.returnId })
+const FREE_TEXT = { replacement: 'Replacement', gift: 'Gift' } as const
 interface Draft {
   draftId: string
   dealerId: string
@@ -68,16 +90,16 @@ const blank = (db: Db, dealerId?: string): Draft => {
 const fromInvoice = (inv: Invoice): Draft => ({
   taxIds: (inv.taxes || []).map((t) => t.rateId || '').filter(Boolean), taxInclusive: !!inv.taxes?.some((t) => t.inclusive),
   draftId: inv.id, dealerId: inv.dealerId, soldBy: inv.soldBy, date: inv.date, terms: inv.terms, method: inv.method || 'Cash',
-  lines: inv.lines.map((l) => ({ productId: l.productId, qty: String(l.qty), price: String(l.price) })),
+  lines: inv.lines.map(toDraft),
   discount: String(inv.discount || ''), received: String(inv.received || ''),
-  costs: (inv.officeCosts ?? []).map((c) => ({ kind: c.kind, label: c.label ?? '', amount: String(c.amount), method: c.method })), officeNote: inv.officeNote ?? '',
+  costs: (inv.officeCosts ?? []).map((c) => ({ name: officeCostHead(c), label: officeCostWhat(c), amount: String(c.amount), method: c.method })), officeNote: inv.officeNote ?? '',
   status: inv.status, declined: inv.status === 'declined' ? inv.approval?.note : undefined,
 })
 
 const fromQuote = (db: Db, q: SalesQuote): Draft => ({
   ...defaultTaxes(db),
   draftId: '', dealerId: q.dealerId, soldBy: q.soldBy, date: todayISO(), terms: q.terms, method: 'Cash', quoteId: q.id, validUntil: q.validUntil, note: q.note,
-  lines: q.lines.map((l) => ({ productId: l.productId, qty: String(l.qty), price: String(l.price) })), discount: String(q.discount || ''), received: '',
+  lines: q.lines.map(toDraft), discount: String(q.discount || ''), received: '',
   costs: [], officeNote: '',
 })
 
@@ -114,17 +136,28 @@ export default function SellPage({ params }: FeatureRouteProps) {
     dealerId: f.dealerId, soldBy: f.soldBy, date: f.date, terms: f.terms, method: f.method,
     discount: num(f.discount),
     received: 0,
-    lines: f.lines.map((l) => ({ productId: l.productId, qty: num(l.qty), price: num(l.price) })),
+    lines: f.lines.map((l): InvoiceLine => {
+      const line: InvoiceLine = { productId: l.productId, qty: num(l.qty), price: l.free ? 0 : num(l.price) }
+      if (!l.free && lineOff(l) > 0) line.discount = lineOff(l)
+      if (l.free) line.free = l.free
+      if (l.free === 'replacement' && l.returnId) line.returnId = l.returnId
+      return line
+    }),
     taxes: f.taxIds.map((id) => byId(db.taxRates || [], id)).filter((r) => !!r).map((r) => ({ rateId: r.id, name: r.name, kind: r.kind, rate: r.rate, inclusive: f.taxInclusive })),
   }
   if (!data.taxes?.length) delete data.taxes
-  const officeCosts: OfficeCost[] = f.costs.filter((c) => num(c.amount) > 0).map((c) => ({ kind: c.kind, label: c.label.trim() || undefined, amount: num(c.amount), method: c.method }))
+  const officeCosts: OfficeCost[] = f.costs.filter((c) => num(c.amount) > 0).map((c) => {
+    const out: OfficeCost = { ...costOf(c.name), amount: num(c.amount), method: c.method }
+    if (c.label.trim()) out.label = c.label.trim()
+    return out
+  })
+  const costHeads = salesCostHeads(db)
   if (officeCosts.length) data.officeCosts = officeCosts
   if (f.officeNote.trim()) data.officeNote = f.officeNote.trim()
   const officeTotal = officeCosts.reduce((s, c) => s + c.amount, 0)
   const [previewCopy, setPreviewCopy] = useState<InvoiceCopy>('customer')
   const setCost = (i: number, patch: Partial<CostDraft>) => set({ costs: f.costs.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
-  const subtotal = data.lines.reduce((s, l) => s + l.qty * l.price, 0)
+  const subtotal = invSubtotal(data)
   const taxLines = invTaxLines(data)
   const total = invTotal(data)
   const salesRates = (db.taxRates || []).filter((r) => r.active && r.appliesTo !== 'purchases')
@@ -144,19 +177,24 @@ export default function SellPage({ params }: FeatureRouteProps) {
   const check = (final: boolean): string => {
     if (!dealer) return 'Choose a dealer first. You can add one under Dealers.'
     if (!data.lines.length) return 'Add at least one product.'
+    const wanted = new Map<string, number>()
+    for (const l of data.lines) wanted.set(l.productId, (wanted.get(l.productId) || 0) + l.qty)
     for (const l of data.lines) {
       const p = byId(db.products, l.productId)
       if (!p) return 'One of the products no longer exists. Remove it from the invoice.'
-      if (l.qty <= 0 || l.price <= 0) return `Enter a quantity and price for ${p.name}.`
-      // stock already billed to others is spoken for until it is delivered
-      if (final && l.qty > availableQty(db, p)) return `Only ${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} of ${p.name} is free to sell (${fmt(p.stock)} in the warehouse, ${fmt(reservedQty(db, p.id))} waiting for delivery).`
+      if (l.free ? l.qty <= 0 : l.qty <= 0 || l.price <= 0) return `Enter a quantity${l.free ? '' : ' and price'} for ${p.name}.`
+      if ((l.discount || 0) > l.qty * l.price) return `The discount on ${p.name} cannot be more than the line.`
+      // stock already billed to others is spoken for until it is delivered; sold and free lines together
+      const qtyAll = wanted.get(l.productId) || 0
+      if (final && qtyAll > availableQty(db, p)) return `Only ${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} of ${p.name} is free to sell (${fmt(p.stock)} in the warehouse, ${fmt(reservedQty(db, p.id))} waiting for delivery).`
     }
     if (data.discount < 0 || subtotal - data.discount <= 0) return 'The discount cannot be more than the subtotal.'
     if (data.received < 0 || data.received > total) return 'Received now cannot be more than the invoice total.'
     if (final && f.terms === 'credit' && dealer.terms === 'cod' && due > 0) return `${dealer.name} is cash on delivery only. Take the full amount or change the dealer’s terms.`
     for (const c of f.costs) {
-      if (!c.amount.trim() && !c.label.trim()) continue
-      if (!(num(c.amount) > 0)) return `Enter the amount for the company cost “${c.label || OFFICE_COST_LABEL[c.kind]}”, or remove it.`
+      if (!c.amount.trim() && !c.label.trim() && !c.name.trim()) continue
+      if (!c.name.trim()) return 'Write the name of each company cost (e.g. Delivery transport), or remove it.'
+      if (!(num(c.amount) > 0)) return `Enter the amount for the company cost “${c.name.trim()}”, or remove it.`
     }
     return ''
   }
@@ -287,34 +325,54 @@ export default function SellPage({ params }: FeatureRouteProps) {
             </p>
 
             <div className="lines">
-              <div className="lines-head"><span>Product</span><span>Quantity</span><span>Dealer price</span><span>Amount</span><span /></div>
+              <div className="lines-head"><span>Product</span><span>Quantity</span><span>Dealer price</span><span>Discount</span><span>Amount</span><span /></div>
               {f.lines.map((l, i) => {
                 const p = byId(db.products, l.productId)
                 const short = !!p && num(l.qty) > availableQty(db, p)
+                const ret = l.returnId ? byId(db.returns || [], l.returnId) : undefined
                 return (
-                  <div className="line" key={l.productId}>
+                  <div className={cls('line', l.free && 'free')} key={`${l.free || 'sale'}:${l.productId}:${i}`}>
                     <div className="line-name">
-                      <b>{p?.name}</b>
-                      <small className={short ? 't-warn' : 't-muted'}>{fmt(p ? availableQty(db, p) : 0)} {p?.unit} free to sell{p && reservedQty(db, p.id) ? ` · ${fmt(reservedQty(db, p.id))} held for delivery` : ''}</small>
+                      <b>{p?.name}{l.free && <span className="test-tag">{FREE_TEXT[l.free]}</span>}</b>
+                      <small className={short ? 't-warn' : 't-muted'}>
+                        {fmt(p ? availableQty(db, p) : 0)} {p?.unit} free in stock{p && reservedQty(db, p.id) ? ` · ${fmt(reservedQty(db, p.id))} held for delivery` : ''}
+                        {ret ? ` · for the ${ret.condition === 'damaged' ? 'damaged' : 'returned'} goods of ${fdate(ret.date)}` : ''}
+                      </small>
                     </div>
                     <label><span>Qty</span><input className="in" inputMode="decimal" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} aria-label={`Quantity of ${p?.name}`} /></label>
-                    <label><span>Price</span><input className="in" inputMode="decimal" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} aria-label={`Price of ${p?.name}`} /></label>
-                    <b className="line-amt">{tk(num(l.qty) * num(l.price))}</b>
+                    {l.free ? <span className="free-tag">No charge</span> : <label><span>Price</span><input className="in" inputMode="decimal" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} aria-label={`Price of ${p?.name}`} /></label>}
+                    {l.free ? <span /> : <label><span>Discount</span><input className="in" value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} placeholder="0 or 5%" aria-label={`Discount on ${p?.name}`} title="An amount, or a percent such as 5%" /></label>}
+                    <b className="line-amt">{l.free ? tk(0) : <>{tk(num(l.qty) * num(l.price) - lineOff(l))}{lineOff(l) > 0 && <small className="t-muted"> (−{tk(lineOff(l))})</small>}</>}</b>
                     <button type="button" className="icon-btn" aria-label={`Remove ${p?.name}`} onClick={() => set({ lines: f.lines.filter((_, j) => j !== i) })}><Icon name="trash" size={18} /></button>
                   </div>
                 )
               })}
               <div className="lines-foot">
                 <ScanBox hint="Scan to add a product" onScan={(hit) => {
-                  const at = f.lines.findIndex((l) => l.productId === hit.product.id)
-                  if (hit.product.kind !== 'finished') return `${hit.product.name} is not for sale`
+                  // a scanned gift item is added as a gift; finished goods as a sale
+                  const free = hit.product.kind === 'gift' ? 'gift' as const : undefined
+                  const at = f.lines.findIndex((l) => l.productId === hit.product.id && l.free === free)
+                  if (hit.product.kind !== 'finished' && !free) return `${hit.product.name} is not for sale`
                   if (at >= 0) setLine(at, { qty: String(num(f.lines[at].qty) + hit.qty) })
-                  else setF((s) => ({ ...s, lines: [...s.lines, { productId: hit.product.id, qty: String(hit.qty), price: String(hit.product.price || '') }] }))
+                  else setF((s) => ({ ...s, lines: [...s.lines, { productId: hit.product.id, qty: String(hit.qty), price: free ? '0' : String(hit.product.price || ''), discount: '', free }] }))
                 }} />
                 <Button icon="plus" variant="dashed" size="sm" onClick={() => sheets.open(InvoiceLineSheet, {
-                  taken: f.lines.map((l) => l.productId),
-                  onAdd: (line) => setF((s) => ({ ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: String(line.price) }] })),
+                  taken: f.lines.filter((l) => !l.free).map((l) => l.productId),
+                  onAdd: (line) => setF((s) => ({ ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: String(line.price), discount: '' }] })),
                 })}>Add product</Button>
+                <Button icon="restore" variant="dashed" size="sm" onClick={() => sheets.open(FreeLineSheet, {
+                  mode: 'replacement', dealerId: f.dealerId,
+                  onAdd: (line) => setF((s) => ({ ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: '0', discount: '', free: 'replacement', returnId: line.returnId }] })),
+                })}>Add replacement</Button>
+                <Button icon="tag" variant="dashed" size="sm" onClick={() => sheets.open(FreeLineSheet, {
+                  mode: 'gift', dealerId: f.dealerId,
+                  onAdd: (line) => setF((s) => {
+                    // the same gift twice adds up on one line
+                    const at = s.lines.findIndex((l) => l.free === 'gift' && l.productId === line.productId)
+                    if (at >= 0) return { ...s, lines: s.lines.map((l, j) => (j === at ? { ...l, qty: String(num(l.qty) + line.qty) } : l)) }
+                    return { ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: '0', discount: '', free: 'gift' }] }
+                  }),
+                })}>Add gift</Button>
               </div>
             </div>
 
@@ -348,12 +406,10 @@ export default function SellPage({ params }: FeatureRouteProps) {
             </div>
 
             <div className="office-costs">
-              <div className="field-label">Company costs of this sale <small className="t-muted">– office copy only; the dealer does not see them. They are booked as expenses when the bill is approved.</small></div>
+              <div className="field-label">Company costs of this sale <small className="t-muted">– office copy only; the dealer does not see them. Write the cost name (or pick a suggested head); they are booked under that name when the bill is approved and show in Expenses → Sales costs.</small></div>
               {f.costs.map((c, i) => (
                 <div className="line cost-line" key={i}>
-                  <select className="in" value={c.kind} onChange={(e) => setCost(i, { kind: e.target.value as OfficeCostKind })} aria-label="Kind of cost">
-                    {(Object.keys(OFFICE_COST_LABEL) as OfficeCostKind[]).map((k) => <option key={k} value={k}>{OFFICE_COST_LABEL[k]}</option>)}
-                  </select>
+                  <input className="in" list="sales-cost-heads" value={c.name} onChange={(e) => setCost(i, { name: e.target.value })} placeholder="Cost name, e.g. Delivery transport" aria-label="Name of the cost (expense head)" title="Write any name, or pick one of the sales-cost heads" />
                   <input className="in" value={c.label} onChange={(e) => setCost(i, { label: e.target.value })} placeholder="What, e.g. truck to Agrabad" aria-label="What the cost was" />
                   <input className="in" inputMode="decimal" value={c.amount} onChange={(e) => setCost(i, { amount: e.target.value })} placeholder="Amount" aria-label="Amount" />
                   <select className="in" value={c.method} onChange={(e) => setCost(i, { method: e.target.value })} aria-label="Paid by">
@@ -362,8 +418,10 @@ export default function SellPage({ params }: FeatureRouteProps) {
                   <button type="button" className="icon-btn" aria-label="Remove this cost" onClick={() => set({ costs: f.costs.filter((_, j) => j !== i) })}><Icon name="trash" size={18} /></button>
                 </div>
               ))}
+              <datalist id="sales-cost-heads">{costHeads.map((h) => <option key={h.name} value={h.name} />)}</datalist>
               <div className="btn-row tight-row">
-                <Button icon="plus" variant="dashed" size="sm" onClick={() => set({ costs: [...f.costs, { kind: f.terms === 'cod' && !f.costs.some((x) => x.kind === 'cod') ? 'cod' : 'transport', label: '', amount: '', method: 'Cash' }] })}>Add a company cost</Button>
+                <Button icon="plus" variant="dashed" size="sm" onClick={() => set({ costs: [...f.costs, { name: f.terms === 'cod' && !f.costs.some((x) => costOf(x.name).kind === 'cod') ? OFFICE_COST_HEAD.cod : OFFICE_COST_HEAD.transport, label: '', amount: '', method: 'Cash' }] })}>Add a company cost</Button>
+                <button type="button" className="link" onClick={() => go('expenses/heads')}>Manage cost heads</button>
                 {officeTotal > 0 && <span className="t-muted">Company costs {tk(officeTotal)} · left after them {tk(total - officeTotal)}</span>}
               </div>
               <Field label="Office note" hint="Only on the office copy" wide><input className="in" value={f.officeNote} onChange={(e) => set({ officeNote: e.target.value })} placeholder="e.g. driver Karim, 2 trips" /></Field>
@@ -401,7 +459,7 @@ export default function SellPage({ params }: FeatureRouteProps) {
             { label: 'Estimate', primary: true, render: (q) => <span className="two-line"><b>{q.id}</b><small>{fdate(q.date)}{q.validUntil ? ` · valid until ${fdate(q.validUntil)}` : ''}</small></span> },
             { label: 'Dealer', render: (q) => byId(db.dealers, q.dealerId)?.name },
             { label: 'Goods', render: (q) => <span className="t-muted">{q.lines.map((l) => `${fmt(l.qty)} ${l.unit || ''}`).join(', ')}</span> },
-            { label: 'Total', align: 'right', render: (q) => tk(q.lines.reduce((s, l) => s + l.qty * l.price, 0) - q.discount) },
+            { label: 'Total', align: 'right', render: (q) => tk(invSubtotal(q) - q.discount) },
             { label: 'Status', render: (q) => <span className="two-line"><Pill tone={QUOTE_TONE[q.status]}>{QUOTE_TEXT[q.status]}</Pill>{q.invoiceId && <small className="t-muted">{q.invoiceId}</small>}</span> },
           ]} />
       </Card>

@@ -5,7 +5,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake server pokes at loose shapes on purpose */
 import assert from 'node:assert/strict'
-import { applyAction, emptyDb, invoiceDue, type Db } from '../../shared/domain'
+import { applyAction, emptyDb, invoiceDelivery, invoiceDue, invTotal, reservedQty, saleFacts, salesCostHeads, salesCostRows, type Db } from '../../shared/domain'
 import { BooksSync, HOLD_LIMIT_MS, newRows, remap } from '../../src/core/books/sync'
 import type { Req } from '../../src/core/books/commands'
 import { check } from './kit'
@@ -81,6 +81,58 @@ export async function run(): Promise<void> {
     assert.equal(invoiceDue(db, fin), 600, 'the dealer owes the bill only, never the company costs')
     assert.throws(() => applyAction(db, 'saveInvoice', { id: fin.id, data, final: false }), /already approved/)
     assert.throws(() => applyAction(db, 'removeInvoice', fin.id), /Correct records/)
+  })
+
+  await check('bills: line discount, replacement and gift lines, sales-cost heads from Expenses, and the sales-cost report', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 60, stock: 100, lowAt: 0 } as any)
+    db.products.push({ id: 'g1', name: 'Bag', code: '', categoryId: '', kind: 'gift', unit: 'pcs', pack: '', cost: 150, price: 0, stock: 20, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Rahman'), id: 'd1', terms: 'credit' } as any)
+    db = applyAction(db, 'saveAccountHead', { name: 'Dealer tips', code: '6600', group: 'expense', note: '', salesCost: true })
+    assert.deepEqual(salesCostHeads(db).map((h) => h.name).slice(-1), ['Dealer tips'], 'a head marked sales cost is offered on invoices')
+    const lines = [
+      { productId: 'p1', qty: 10, price: 60, discount: 50 },
+      { productId: 'p1', qty: 2, price: 0, free: 'replacement' as const },
+      { productId: 'g1', qty: 3, price: 0, free: 'gift' as const },
+    ]
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-12-01', terms: 'credit' as const, method: 'Cash', discount: 0, received: 0, lines,
+      officeCosts: [{ kind: 'other' as const, head: 'Dealer tips', label: 'Eid', amount: 100, method: 'Cash' }, { kind: 'other' as const, label: 'Night guard', amount: 50, method: 'Cash' }] }
+    assert.throws(() => applyAction(db, 'saveInvoice', { id: '', data: { ...data, lines: [{ productId: 'g1', qty: 1, price: 10 }] }, final: true }), /gift item/)
+    assert.throws(() => applyAction(db, 'saveInvoice', { id: '', data: { ...data, lines: [{ productId: 'p1', qty: 1, price: 0, free: 'replacement' as const, discount: 5 }] }, final: true }), /free/)
+    assert.throws(() => applyAction(db, 'saveInvoice', { id: '', data: { ...data, lines: [{ productId: 'p1', qty: 1, price: 60, discount: 70 }] }, final: true }), /discount/)
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
+    const fin = db.invoices[0]
+    assert.equal(invTotal(fin), 550, 'the line discount comes off; free lines add nothing')
+    assert.deepEqual(db.expenses.map((x) => [x.head, x.details]), [['Dealer tips', `Bill ${fin.id} · Eid`], ['Night guard', `Bill ${fin.id}`]], 'picked head, or the written name, becomes the expense head')
+    const dl = invoiceDelivery(db, fin)
+    assert.deepEqual(dl.lines.map((l) => [l.productId, l.ordered, l.price]), [['p1', 12, 55], ['g1', 3, 0]], 'one delivery row per product; returns credit what was paid per unit')
+    assert.equal(reservedQty(db, 'g1'), 3, 'gifts hold stock until delivered')
+    const rows = salesCostRows(db, '2026-12-01', '2026-12-31')
+    assert.deepEqual(rows.map((r) => [r.head, r.amount, r.source]).sort(), [['Dealer gift', 450, 'free'], ['Dealer tips', 100, 'expense'], ['Night guard', 50, 'expense'], ['Product replacement', 80, 'free']])
+    assert.equal(saleFacts(db)[0].cost, 12 * 40 + 3 * 150, 'replacements and gifts count in the cost of the sale')
+  })
+
+  await check('bills: replacements after approval – added, changed, removed; never below what went out; due unchanged', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 60, stock: 20, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Rahman'), id: 'd1', terms: 'credit' } as any)
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-12-01', terms: 'credit' as const, method: 'Cash', discount: 0, received: 0, lines: [{ productId: 'p1', qty: 10, price: 60 }],
+      officeCosts: [{ kind: 'other' as const, head: 'Labour tip', amount: 30, method: 'Cash' }] }
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
+    const id = db.invoices[0].id
+    assert.equal(db.expenses[0].head, 'Labour tip', 'a written cost name is the expense head')
+    db = applyAction(db, 'recordDelivery', { invoiceId: id, date: '2026-12-02', lines: [{ productId: 'p1', qty: 10 }], via: 'pickup', receivedBy: '', note: '' } as any)
+    const due = invoiceDue(db, db.invoices[0])
+    db = applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-10', lines: [{ productId: 'p1', qty: 3 }] })
+    assert.equal(invoiceDue(db, db.invoices[0]), due, 'a replacement does not change what the dealer owes')
+    assert.equal(reservedQty(db, 'p1'), 3, 'it waits in Delivery')
+    assert.equal(invoiceDelivery(db, db.invoices[0]).status, 'partial')
+    assert.throws(() => applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-10', lines: [{ productId: 'p1', qty: 50 }] }), /free in stock/)
+    db = applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-11', lines: [{ productId: 'p1', qty: 2, date: '2026-12-10' }] })
+    assert.equal(reservedQty(db, 'p1'), 2, 'changed')
+    assert.deepEqual(salesCostRows(db, '2026-12-10', '2026-12-10').filter((r) => r.source === 'free').map((r) => r.amount), [80], 'counted on the day given')
+    db = applyAction(db, 'recordDelivery', { invoiceId: id, date: '2026-12-12', lines: [{ productId: 'p1', qty: 2 }], via: 'pickup', receivedBy: '', note: '' } as any)
+    assert.throws(() => applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-12', lines: [] }), /already went out/)
   })
 
   await check('sync: a record made here is found by its real id once the server numbered it (no "not found")', async () => {

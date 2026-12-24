@@ -27,7 +27,7 @@ export const vars = {
       balance: byId(db.dealers, inv.dealerId) ? tk(dealerLedger(db, inv.dealerId).due + extraDue) : tk(total - inv.received), items: items(inv.lines), date: fdate(inv.date), valid: '', receiver: '' }
   },
   quote(db: Db, q: SalesQuote) {
-    const total = q.lines.reduce((s, l) => s + l.qty * l.price, 0) - (q.discount || 0)
+    const total = q.lines.reduce((s, l) => s + l.qty * l.price - (l.discount || 0), 0) - (q.discount || 0)
     return { dealer: dealerName(db, q.dealerId), company: db.company.name, ref: q.id, amount: tk(total), paid: '', due: '', balance: balance(db, q.dealerId), items: items(q.lines.map((l) => ({ ...l, name: l.name || byId(db.products, l.productId)?.name, unit: l.unit || byId(db.products, l.productId)?.unit }))), date: fdate(q.date), valid: q.validUntil ? fdate(q.validUntil) : 'a week', receiver: '' }
   },
   payment(db: Db, dealerId: string, amount: number, date: string, extraPaid = 0) {

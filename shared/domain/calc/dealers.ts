@@ -2,7 +2,9 @@ import { addDays, daysBetween, todayISO } from '../format'
 import type { Db, Dealer, Invoice, ISODate } from '../types'
 import { byDateTs, memo, mustFind, newestFirst, sum } from './common'
 
-export const invSubtotal = (inv: Pick<Invoice, 'lines'>): number => sum(inv.lines, (l) => l.qty * l.price)
+/** What one line comes to: quantity × price, less the line's own discount. Free lines come to 0. */
+export const lineAmount = (l: Pick<Invoice['lines'][number], 'qty' | 'price' | 'discount'>): number => l.qty * l.price - (l.discount || 0)
+export const invSubtotal = (inv: Pick<Invoice, 'lines'>): number => sum(inv.lines, lineAmount)
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 type Taxed = Pick<Invoice, 'lines' | 'discount' | 'taxes'>

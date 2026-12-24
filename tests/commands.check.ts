@@ -10,7 +10,7 @@ const routes = [...readFileSync(new URL('../docs/backend/09-api-reference.md', i
   .matchAll(/^\| (GET|POST|PUT|PATCH|DELETE) \| `\/([^`]+)`/gm)].map((m) => ({ method: m[1], re: new RegExp('^' + m[2].replace(/:\w+/g, '[^/?]+') + '(\\?.*)?$') }))
 
 // routes specified for exin-be but not built yet (docs/backend/11-invoice-approval.md): reported, not failed
-const SPECS = ['11-invoice-approval.md', '12-deletes.md'].map((f) => readFileSync(new URL('../docs/backend/' + f, import.meta.url), 'utf8')).join('\n')
+const SPECS = ['11-invoice-approval.md', '12-deletes.md', '14-sales-discount-replace-gift-costs.md'].map((f) => readFileSync(new URL('../docs/backend/' + f, import.meta.url), 'utf8')).join('\n')
 const planned = [...SPECS
   .matchAll(/^\| (GET|POST|PUT|PATCH|DELETE) `\/([^`]+)` \| planned/gm)].map((m) => ({ method: m[1], re: new RegExp('^' + m[2].replace(/:\w+/g, '[^/?]+') + '(\\?.*)?$') }))
 let waiting = 0

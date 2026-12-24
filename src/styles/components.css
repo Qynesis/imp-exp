@@ -429,6 +429,9 @@ select.in { appearance: none; padding-right: 34px; background: var(--surface) ur
 @media print { .invoice + .invoice { break-before: page; page-break-before: always; margin-top: 0; } }
 .office-costs { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; background: color-mix(in srgb, #9a3412 4%, transparent); }
 .office-costs .cost-line { display: grid; grid-template-columns: minmax(140px, 1.1fr) minmax(140px, 1.6fr) minmax(90px, 0.8fr) minmax(120px, 1fr) auto; gap: 8px; align-items: center; }
+.office-costs .cost-what { display: flex; gap: 6px; min-width: 0; }
+.office-costs .cost-what > :first-child { flex: 1; min-width: 0; }
+.office-costs .cost-what .qty { width: 64px; flex: none; }
 @media (max-width: 720px) { .office-costs .cost-line { grid-template-columns: 1fr 1fr; } }
 .note.warn { background: #fff4e6; color: #8a4b0f; }
 .field.has-error .in, .field.has-error input, .field.has-error select, .field.has-error textarea { border-color: #c92a2a; }

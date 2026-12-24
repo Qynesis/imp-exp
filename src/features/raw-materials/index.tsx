@@ -20,8 +20,9 @@ import { NewShipmentSheet } from '@/features/shipments/sheets/NewShipmentSheet'
 import { NewPurchaseSheet } from '@/features/suppliers/sheets/NewPurchaseSheet'
 import { Button, Card, cls, DataTable, IconBadge, Pill, Segmented, Stat, useSheets, type IconName, SearchBox } from '@/ui'
 
-const MATERIAL_KINDS: readonly ProductKind[] = ['raw', 'packaging']
-type KindFilter = 'all' | 'raw' | 'packaging' | 'low' | 'archived'
+/** Gift items (bags, T-shirts…) live here too: ordered or bought like packaging, kept in stock, given on bills. */
+const MATERIAL_KINDS: readonly ProductKind[] = ['raw', 'packaging', 'gift']
+type KindFilter = 'all' | 'raw' | 'packaging' | 'gift' | 'low' | 'archived'
 
 /** The three ways materials reach us, as shown on the source cards. */
 const ROUTES: { source: ProductSource; icon: IconName; title: string; text: string; action: string }[] = [
@@ -63,7 +64,7 @@ export default function RawMaterialsPage() {
 
   const download = () => downloadCsv(`raw-materials-${todayISO()}.csv`,
     ['Material', 'Code', 'Kind', 'Category', 'Comes from', 'Usual supplier', 'Unit', 'In warehouse', 'On the way', 'At factories', 'Used in 90 days', 'Cost per unit', 'Stock value', 'Goes into'],
-    rows.map((r) => [r.name, r.code, r.kind === 'raw' ? 'Raw material' : 'Packaging', categoryPath(db, r.categoryId), r.from.map((s) => PRODUCT_SOURCES[s]).join('; '),
+    rows.map((r) => [r.name, r.code, r.kind === 'raw' ? 'Raw material' : r.kind === 'gift' ? 'Gift item' : 'Packaging', categoryPath(db, r.categoryId), r.from.map((s) => PRODUCT_SOURCES[s]).join('; '),
       r.offers.find((o) => o.preferred)?.name || '', r.unit, r.stock, r.coming.reduce((s, i) => s + i.qty, 0), r.f.lyingQty, r.pace.out, see.cost ? r.cost : '', see.cost ? Math.max(r.stock, 0) * r.cost : '',
       r.uses.map((u) => u.product.name).join('; ')]))
 
@@ -75,18 +76,19 @@ export default function RawMaterialsPage() {
 
   return (
     <>
-      <PageHead title="Raw materials" sub="Materials and packaging that reach us by import, from local suppliers or from local factories." actions={
+      <PageHead title="Raw materials" sub="Materials, packaging and gift items that reach us by import, from local suppliers or from local factories." actions={
         <>
           <Button icon="download" variant="secondary" onClick={download}>Download list</Button>
           <Button icon="barcode" variant="secondary" onClick={() => sheets.open(LabelsSheet, {})}>Barcode labels</Button>
           <Button icon="plus" variant="secondary" onClick={() => sheets.open(AddCategorySheet)}>Add category</Button>
+          <Button icon="plus" variant="secondary" onClick={() => sheets.open(ProductSheet, { kind: 'gift' })}>Add gift item</Button>
           <Button icon="plus" onClick={() => sheets.open(ProductSheet, { kind: 'raw' })}>Add raw material</Button>
         </>
       } />
       <StockTabs current="raw-materials" />
 
       <div className="stats">
-        <Stat icon="layers" label="In the warehouse" value={see.cost ? tk(sum.value.raw + sum.value.packaging) : <Hidden />} sub={`${fmt(sum.count.raw)} raw materials · ${fmt(sum.count.packaging)} packaging`} />
+        <Stat icon="layers" label="In the warehouse" value={see.cost ? tk(sum.value.raw + sum.value.packaging + sum.value.gift) : <Hidden />} sub={`${fmt(sum.count.raw)} raw materials · ${fmt(sum.count.packaging)} packaging · ${fmt(sum.count.gift)} gift items`} />
         <Stat icon="ship" label="On the way" value={fmt(incoming.length)} sub={`${fmt(incoming.filter((i) => i.source === 'supplier').length)} supplier · ${fmt(incoming.filter((i) => i.source === 'import').length)} imports · ${fmt(incoming.filter((i) => i.source === 'factory').length)} factory`} />
         <Stat icon="factory" label="Lying at factories" value={see.cost ? tk(lyingValue) : <Hidden />} sub="Handed over, not used yet" />
         <Stat icon="alert" label="Low stock" value={fmt(lowCount)} tone={lowCount ? 'warn' : undefined} sub={lowCount ? 'Time to reorder' : 'All above their alert level'} />
@@ -113,6 +115,7 @@ export default function RawMaterialsPage() {
               { value: 'all', label: 'All' },
               { value: 'raw', label: 'Raw materials' },
               { value: 'packaging', label: 'Packaging' },
+              { value: 'gift', label: 'Gift items' },
               { value: 'low', label: `Low${lowCount ? ` (${lowCount})` : ''}` },
               ...(archivedCount || kind === 'archived' ? [{ value: 'archived' as const, label: `Archived (${archivedCount})` }] : []),
             ]} />

@@ -48,7 +48,7 @@ export const QuoteSheet: SheetComponent<{ quoteId: string }> = ({ quoteId }) => 
       }>
       <p className="t-muted tight">{fdate(q.date)} · <Pill tone={QUOTE_TONE[q.status]}>{QUOTE_TEXT[q.status]}</Pill>{q.sentOn ? ` · sent ${fdate(q.sentOn)}` : ''}{q.answeredOn ? ` · answered ${fdate(q.answeredOn)}` : ''}{q.validUntil ? ` · valid until ${fdate(q.validUntil)}` : ''}</p>
       <div className="invoice-wrap"><InvoiceDoc db={db} inv={doc} estimate={{ validUntil: q.validUntil, note: q.note }} /></div>
-      <p className="t-muted">Estimated total {tk(q.lines.reduce((s, l) => s + l.qty * l.price, 0) - q.discount)}. Nothing leaves stock and nothing is owed until the bill is made.</p>
+      <p className="t-muted">Estimated total {tk(q.lines.reduce((s, l) => s + l.qty * l.price - (l.discount || 0), 0) - q.discount)}. Nothing leaves stock and nothing is owed until the bill is made.</p>
       {canEdit && q.status !== 'invoiced' && <p className="sheet-aside"><button type="button" className="link t-warn" onClick={() => void remove()}>Delete this estimate</button></p>}
     </Sheet>
   )

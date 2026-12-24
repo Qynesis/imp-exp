@@ -121,38 +121,42 @@ the API origin, without a trailing slash or `/api/v1`.
 
 ### Configure the API connection
 
-For an API with a public HTTPS address, add this to the frontend's `.env` file.
+The VPS settings in `docker/production.env` send API requests to `http://200.97.183.206:8000`.
+Pass that file with `--env-file` when starting the production container. If the API gets an HTTPS
+address, update `API_UPSTREAM` in the same file.
 
-```dotenv
-API_UPSTREAM=https://api.example.com
+```sh
+docker run -d --name exin-frontend --restart unless-stopped \
+  --env-file docker/production.env \
+  -p 127.0.0.1:3000:80 \
+  exin-frontend:2026-12-10
 ```
 
 If the API also runs in Docker on the VPS, create a shared network once with
 `docker network create exin-shared`. Attach the API service to that external network in its own
 Compose file, with `exin-be` as its service name or network alias. Keep any networks it already uses.
-Add these settings to the frontend's `.env` file. The frontend reaches the API on its container
-port, so the API can keep port 3000 off the public host interface.
+To use that network in Compose, set these values in `docker/production.env`, using the port the API
+listens on inside its container. The API can then keep port 8000 off the public host interface.
 
 ```dotenv
 EXIN_NETWORK=exin-shared
 EXIN_NETWORK_EXTERNAL=true
-API_UPSTREAM=http://exin-be:3000
+API_UPSTREAM=http://exin-be:8000
 ```
 
 ### Start and check the deployment
 
 Point the VPS's HTTPS reverse proxy at `http://127.0.0.1:3000`. Use `HOST_PORT` to change the
 published port, and `HOST_BIND` if the proxy needs a different host interface. A proxy container
-on the same Docker network can forward to `http://frontend:80`. If `exin-be` shares the network,
-it can still listen on port 3000 inside its own container. Reserve the host port for the frontend.
+on the same Docker network can forward to `http://frontend:80`.
 
 ```sh
-docker compose config --quiet
-docker compose up -d --build --wait --wait-timeout 60
-docker compose ps
+docker compose --env-file docker/production.env config --quiet
+docker compose --env-file docker/production.env up -d --build --wait --wait-timeout 60
+docker compose --env-file docker/production.env ps
 curl --fail --show-error http://127.0.0.1:3000/health
 curl --fail --show-error http://127.0.0.1:3000/api/v1/health/ready
-docker compose logs --tail=100 frontend
+docker compose --env-file docker/production.env logs --tail=100 frontend
 ```
 
 `/health` checks the frontend container. The API readiness request checks that Nginx can reach the
@@ -166,17 +170,18 @@ After updating the checkout, build and deploy with a unique `FRONTEND_IMAGE_TAG`
 Keep the previous image locally.
 
 ```sh
-FRONTEND_IMAGE_TAG=release-2 docker compose up -d --build --wait --wait-timeout 60
+FRONTEND_IMAGE_TAG=release-2 docker compose --env-file docker/production.env up -d --build --wait --wait-timeout 60
 ```
 
 To roll back, use the previous tag with `--no-build`.
 
 ```sh
-FRONTEND_IMAGE_TAG=release-1 docker compose up -d --no-build --wait --wait-timeout 60
+FRONTEND_IMAGE_TAG=release-1 docker compose --env-file docker/production.env up -d --no-build --wait --wait-timeout 60
 ```
 
-Set `FRONTEND_IMAGE_TAG` in the frontend's `.env` to the active tag for subsequent Compose commands.
-If only `API_UPSTREAM` changes, apply it with `docker compose up -d --no-build --wait`.
+Set `FRONTEND_IMAGE_TAG` in `docker/production.env` to the active tag for subsequent Compose commands.
+If only `API_UPSTREAM` changes, apply it with
+`docker compose --env-file docker/production.env up -d --no-build --wait`.
 
 ### Docker Desktop prompts for an old GPG key
 
