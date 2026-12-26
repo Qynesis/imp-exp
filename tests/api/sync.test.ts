@@ -135,6 +135,19 @@ export async function run(): Promise<void> {
     assert.throws(() => applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-12', lines: [] }), /already went out/)
   })
 
+  await check('bills: COD with an advance stays due until the rest is collected on delivery', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 100, stock: 20, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Karim'), id: 'd1', terms: 'cod' } as any)
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-12-26', terms: 'cod' as const, method: 'bKash', discount: 0, received: 300, lines: [{ productId: 'p1', qty: 10, price: 100 }] }
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
+    const inv = db.invoices[0]
+    assert.equal(invoiceDue(db, inv), 700, 'an advance is taken off; the rest is due until delivery')
+    db = applyAction(db, 'recordDelivery', { invoiceId: inv.id, date: '2026-12-27', lines: [{ productId: 'p1', qty: 10 }], via: 'own', receivedBy: '', note: '' } as any)
+    db = applyAction(db, 'collect', { dealerId: 'd1', invoiceId: inv.id, amount: 700, method: 'Cash', collectedBy: '', date: '2026-12-27' })
+    assert.equal(invoiceDue(db, db.invoices[0]), 0, 'collected on delivery: nothing due')
+  })
+
   await check('sync: a record made here is found by its real id once the server numbered it (no "not found")', async () => {
     const f = fakeServer()
     const s = f.sync()

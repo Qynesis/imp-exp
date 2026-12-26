@@ -31,6 +31,10 @@ const costOf = (name: string): Pick<OfficeCost, 'kind' | 'head'> => {
   const kind = (Object.keys(OFFICE_COST_HEAD) as OfficeCostKind[]).find((k) => k !== 'other' && OFFICE_COST_HEAD[k].toLowerCase() === n.toLowerCase())
   return kind ? { kind } : n ? { kind: 'other', head: n } : { kind: 'other' }
 }
+/** full: paid in full now · part: an advance or part payment now · later: nothing now (COD: on delivery; credit: on account) */
+type PayNow = 'full' | 'part' | 'later'
+const PAY_METHODS = ['Cash', 'Bank', 'bKash', 'Nagad', 'Rocket']
+const payOf = (inv: Pick<Invoice, 'received'> & { total: number }): PayNow => (inv.received <= 0 ? 'later' : inv.received >= inv.total - 0.005 ? 'full' : 'part')
 const COST_METHODS = ['Cash', 'Bank', 'bKash', 'Nagad', 'Rocket', 'Courier deduction']
 
 interface LineDraft {
@@ -61,6 +65,8 @@ interface Draft {
   discount: string
   received: string
   method: string
+  /** what the dealer pays now, out of the total: all of it, an advance or part, or nothing yet */
+  pay: PayNow
   /** Billing or editing this dealer estimate. */
   quoteId?: string
   validUntil?: string
@@ -85,13 +91,13 @@ const defaultTaxes = (db: Db) => {
 
 const blank = (db: Db, dealerId?: string): Draft => {
   const d = byId(db.dealers, dealerId) || db.dealers[0]
-  return { ...defaultTaxes(db), draftId: '', dealerId: d?.id || '', soldBy: d?.salesId || '', date: todayISO(), terms: d?.terms === 'cod' ? 'cod' : 'credit', lines: [], discount: '', received: '', method: 'Cash', costs: [], officeNote: '' }
+  return { ...defaultTaxes(db), draftId: '', dealerId: d?.id || '', soldBy: d?.salesId || '', date: todayISO(), terms: d?.terms === 'cod' ? 'cod' : 'credit', lines: [], discount: '', received: '', method: 'Cash', pay: 'later', costs: [], officeNote: '' }
 }
 const fromInvoice = (inv: Invoice): Draft => ({
   taxIds: (inv.taxes || []).map((t) => t.rateId || '').filter(Boolean), taxInclusive: !!inv.taxes?.some((t) => t.inclusive),
   draftId: inv.id, dealerId: inv.dealerId, soldBy: inv.soldBy, date: inv.date, terms: inv.terms, method: inv.method || 'Cash',
   lines: inv.lines.map(toDraft),
-  discount: String(inv.discount || ''), received: String(inv.received || ''),
+  discount: String(inv.discount || ''), received: String(inv.received || ''), pay: payOf({ received: inv.received, total: invTotal(inv) }),
   costs: (inv.officeCosts ?? []).map((c) => ({ name: officeCostHead(c), label: officeCostWhat(c), amount: String(c.amount), method: c.method })), officeNote: inv.officeNote ?? '',
   status: inv.status, declined: inv.status === 'declined' ? inv.approval?.note : undefined,
 })
@@ -99,7 +105,7 @@ const fromInvoice = (inv: Invoice): Draft => ({
 const fromQuote = (db: Db, q: SalesQuote): Draft => ({
   ...defaultTaxes(db),
   draftId: '', dealerId: q.dealerId, soldBy: q.soldBy, date: todayISO(), terms: q.terms, method: 'Cash', quoteId: q.id, validUntil: q.validUntil, note: q.note,
-  lines: q.lines.map(toDraft), discount: String(q.discount || ''), received: '',
+  lines: q.lines.map(toDraft), discount: String(q.discount || ''), received: '', pay: 'later',
   costs: [], officeNote: '',
 })
 
@@ -161,7 +167,8 @@ export default function SellPage({ params }: FeatureRouteProps) {
   const taxLines = invTaxLines(data)
   const total = invTotal(data)
   const salesRates = (db.taxRates || []).filter((r) => r.active && r.appliesTo !== 'purchases')
-  data.received = f.terms === 'cod' ? total : num(f.received)
+  // COD is not paid when the bill is made: what is not paid now stays due until it is collected on delivery
+  data.received = f.pay === 'full' ? total : f.pay === 'part' ? num(f.received) : 0
   const due = total - data.received
   const after = (led?.due || 0) + due
   const overLimit = f.terms === 'credit' && !!dealer && after > dealer.limit
@@ -190,6 +197,7 @@ export default function SellPage({ params }: FeatureRouteProps) {
     }
     if (data.discount < 0 || subtotal - data.discount <= 0) return 'The discount cannot be more than the subtotal.'
     if (data.received < 0 || data.received > total) return 'Received now cannot be more than the invoice total.'
+    if (f.pay === 'part' && !(data.received > 0)) return 'Enter the advance or part payment received now, or choose Nothing now.'
     if (final && f.terms === 'credit' && dealer.terms === 'cod' && due > 0) return `${dealer.name} is cash on delivery only. Take the full amount or change the dealer’s terms.`
     for (const c of f.costs) {
       if (!c.amount.trim() && !c.label.trim() && !c.name.trim()) continue
@@ -321,7 +329,7 @@ export default function SellPage({ params }: FeatureRouteProps) {
               </div>
             </div>
             <p className="t-muted small tight">
-              {f.terms === 'cod' ? 'The full amount is taken on delivery and goes into today’s cashbook.' : 'Any unpaid amount is added to the dealer due and shows up in Cashbook and dues.'}
+              {f.terms === 'cod' ? 'Cash on delivery: what is not paid now stays due on the bill until it is collected when the goods are delivered.' : 'Credit: what is not paid now is added to the dealer due and shows up in Cashbook and dues.'}
             </p>
 
             <div className="lines">
@@ -340,7 +348,7 @@ export default function SellPage({ params }: FeatureRouteProps) {
                       </small>
                     </div>
                     <label><span>Qty</span><input className="in" inputMode="decimal" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} aria-label={`Quantity of ${p?.name}`} /></label>
-                    {l.free ? <span className="free-tag">No charge</span> : <label><span>Price</span><input className="in" inputMode="decimal" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} aria-label={`Price of ${p?.name}`} /></label>}
+                    {l.free ? <span className="free-tag">0.00</span> : <label><span>Price</span><input className="in" inputMode="decimal" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} aria-label={`Price of ${p?.name}`} /></label>}
                     {l.free ? <span /> : <label><span>Discount</span><input className="in" value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} placeholder="0 or 5%" aria-label={`Discount on ${p?.name}`} title="An amount, or a percent such as 5%" /></label>}
                     <b className="line-amt">{l.free ? tk(0) : <>{tk(num(l.qty) * num(l.price) - lineOff(l))}{lineOff(l) > 0 && <small className="t-muted"> (−{tk(lineOff(l))})</small>}</>}</b>
                     <button type="button" className="icon-btn" aria-label={`Remove ${p?.name}`} onClick={() => set({ lines: f.lines.filter((_, j) => j !== i) })}><Icon name="trash" size={18} /></button>
@@ -397,12 +405,29 @@ export default function SellPage({ params }: FeatureRouteProps) {
                 <div className="kv" key={t.name}><span>{t.name}{t.inclusive ? ' (included in price)' : ''}</span><span>{tk(t.amount)}</span></div>
               ))}
               <div className="kv total"><span>Invoice total</span><span>{tk(total)}</span></div>
-              {f.terms === 'credit' ? (
-                <label className="kv"><span>Received now ({moneySymbol()})</span><input className="in sm" inputMode="decimal" value={f.received} onChange={(e) => set({ received: e.target.value })} placeholder="0" /></label>
-              ) : (
-                <div className="kv"><span>Received on delivery</span><span>{tk(total)}</span></div>
+              <div className="kv pay-pick">
+                <span>Payment now</span>
+                <Segmented<PayNow> label="Payment now" value={f.pay} onChange={(pay) => set({ pay })} options={[
+                  { value: 'full', label: 'Full payment' },
+                  { value: 'part', label: 'Advance / part' },
+                  { value: 'later', label: 'Nothing now' },
+                ]} />
+              </div>
+              {f.pay === 'part' && (
+                <label className="kv"><span>Advance received now ({moneySymbol()})</span><input className="in sm" inputMode="decimal" value={f.received} onChange={(e) => set({ received: e.target.value })} placeholder="0" /></label>
               )}
-              <div className={`kv strong ${due > 0 ? 't-warn' : ''}`}><span>Due on this invoice</span><span>{tk(due)}</span></div>
+              {f.pay === 'full' && <div className="kv"><span>Received now</span><span>{tk(total)}</span></div>}
+              {data.received > 0 && (
+                <label className="kv"><span>Paid as</span>
+                  <select className="in sm" value={f.method} onChange={(e) => set({ method: e.target.value })} aria-label="How the payment was received">
+                    {[...new Set([...PAY_METHODS, f.method])].map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </label>
+              )}
+              <div className={`kv strong ${due > 0 ? 't-warn' : ''}`}>
+                <span>{due > 0 ? (f.terms === 'cod' ? 'Due – collect on delivery' : 'Due – added to the dealer’s account') : 'Due on this invoice'}</span>
+                <span>{tk(due)}</span>
+              </div>
             </div>
 
             <div className="office-costs">

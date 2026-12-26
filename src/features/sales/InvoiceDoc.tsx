@@ -71,10 +71,10 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
             const p = byId(db.products, l.productId)
             return (
               <tr key={i}>
-                <td>{p?.name || l.name}{l.free && <span className="inv-muted"> · {l.free === 'gift' ? 'Gift' : 'Replacement'}, free</span>}</td>
+                <td>{p?.name || l.name}{l.free && <span className="inv-muted"> · {l.free === 'gift' ? 'Gift' : 'Replacement'}</span>}</td>
                 <td className="r">{fmt(l.qty)} {p?.unit || l.unit}</td>
-                <td className="r">{l.free ? '—' : fmt(l.price)}</td>
-                <td className="r">{l.free ? 'Free' : <>{fmt(lineAmount(l))}{l.discount ? <div className="inv-muted">less {fmt(l.discount)}</div> : null}</>}</td>
+                <td className="r">{l.free ? '0.00' : fmt(l.price)}</td>
+                <td className="r">{l.free ? '0.00' : <>{fmt(lineAmount(l))}{l.discount ? <div className="inv-muted">less {fmt(l.discount)}</div> : null}</>}</td>
               </tr>
             )
           })}
@@ -87,7 +87,7 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
         {taxLines.map((t) => <div key={t.name}><span>{t.name}{t.inclusive ? ' (included)' : ''}</span><span>{tk(t.amount)}</span></div>)}
         <div className="total"><span>{estimate ? 'Estimated total' : 'Total'}</span><span>{tk(total)}</span></div>
         {!estimate && <div><span>Paid</span><span>{tk(received)}</span></div>}
-        {!estimate && <div className="strong"><span>Due</span><span>{tk(total - received)}</span></div>}
+        {!estimate && <div className="strong"><span>{inv.terms === 'cod' && total - received > 0 ? 'Due (cash on delivery)' : 'Due'}</span><span>{tk(total - received)}</span></div>}
       </div>
       {copy === 'office' && !estimate && <OfficePart db={db} inv={inv} total={total} />}
       {estimate && <p className="inv-note">{estimate.validUntil ? `Prices hold until ${fdate(estimate.validUntil)}. ` : ''}{estimate.note} Please confirm and we will send the bill.</p>}

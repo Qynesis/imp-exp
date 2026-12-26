@@ -217,17 +217,40 @@ The same rows as `salesCostRows(db, from, to)` in `shared/domain/calc/expenses.t
   appear in the sell product picker or sales price lists.
 - Old bills have no `discount`/`free`. Every total is unchanged for them.
 
+## 7a. Payment on the bill: full, advance / part, or nothing now (COD stays due until delivery)
+
+> টোটাল টাকার থেকে এডভান্স অথবা ফুল পেমেন্ট অথবা পার্শিয়াল পেমেন্ট এর অপশন থাকতে হবে … সিওডি টাকা "ডিউ ০"
+> দেখাচ্ছে কিন্তু প্রডাক্ট রিসিভ হওয়ার আগে বিল ডিউ থেকে যায়।
+
+- `terms` stays `cod | credit`. It only says **when the rest is paid**: COD on delivery, credit on account.
+- `received` is what was **actually paid when the bill was made**: the full total, an advance / part,
+  or 0. **COD no longer means `received = total`.** The server must not force it, and must accept any
+  `0 ≤ received ≤ total` for both terms. `method` is how that payment came (Cash, Bank, bKash, Nagad, Rocket).
+- A COD bill's due (`total − received − collections`) is shown and owed until the cash is collected.
+  The collection is an ordinary `POST /collections { dealerId, invoiceId, date, amount, method }`
+  (unchanged route), made by the app at delivery time from:
+  - **Deliver** (Delivery / Invoice): "Cash collected now", which defaults to the bill's due, for COD
+    bills not going by courier.
+  - **Trip → Mark delivered**: the same field.
+  - Courier COD: the parcel's `cod` is the bill's due (unchanged). The money is recorded as a
+    collection when the courier pays it out.
+- Old COD bills saved with `received = total` stay as they are (paid).
+- Printed bill: when a COD bill still has something due, the due line reads "Due (cash on delivery)".
+  Free lines (replacement, gift) print rate and amount as `0.00`.
+- Validation (unchanged message): `received > total` → 400 `Received now cannot be more than the invoice total.`
+- Test: `tests/api/sync.test.ts`, case "bills: COD with an advance stays due…".
+
 ## 8. In the app (built)
 
 - **Sell** → each line has **Discount** (amount or `5%`). **Add replacement** opens a sheet that can be
   tied to one of the dealer's returns, which fills in the product and quantity. **Add gift** picks a gift
-  item and a quantity. Free lines show "No charge", count in stock checks and print as
-  "Gift, free" / "Replacement, free" on both copies.
+  item and a quantity. Free lines show price 0.00, count in stock checks and print as
+  "Gift" / "Replacement" with rate and amount 0.00 on both copies.
 - **Company costs of this sale**: the cost name is a **text field** with suggestions (built-in heads and
   every expense head marked *sales cost*); any name can be written. A "Manage cost heads" link opens Expenses → Heads.
 - **Invoice (approved)** → Delivery box: **Give a replacement** / **Edit replacements** opens a sheet
   to add, change or remove replacement lines (product, quantity, the return it is for, the day given).
-  The replacements are listed under Delivery and print on both copies as "Replacement, free".
+  The replacements are listed under Delivery and print on both copies as "Replacement" with rate and amount 0.00.
   Action `saveReplacements` → `PUT /invoices/:id/replacements`. `npm run test:commands` reports it as
   "waiting for exin-be" until the route exists.
 - **Expenses → Heads**: a "sales cost" tick on expense heads.

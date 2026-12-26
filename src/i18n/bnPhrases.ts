@@ -1398,5 +1398,8 @@ export const BN_PHRASES: Record<string, string> = {
   'Sales costs': 'সেলস খরচ', 'Sales costs paid': 'পরিশোধিত সেলস খরচ', 'Replacements and gifts (at cost)': 'রিপ্লেস ও গিফট (খরচ মূল্যে)',
   'Bills with sales costs': 'সেলস খরচসহ বিল', 'All sales costs': 'মোট সেলস খরচ', 'Summary by head': 'খাত অনুযায়ী সারাংশ', 'Every sales cost': 'সব সেলস খরচ',
   'Show all heads': 'সব খাত দেখান', 'Manage cost heads': 'খরচের খাত ঠিক করুন', 'Other – write a name…': 'অন্যান্য – নাম লিখুন…', 'Write the cost name': 'খরচের নাম লিখুন',
+  'Payment now': 'এখন পেমেন্ট', 'Full payment': 'ফুল পেমেন্ট', 'Advance / part': 'এডভান্স / আংশিক', 'Nothing now': 'এখন কিছু না',
+  'Received now': 'এখন পাওয়া', 'Paid as': 'যেভাবে পরিশোধ', 'Due – collect on delivery': 'ডিউ – ডেলিভারিতে আদায়', 'Due – added to the dealer’s account': 'ডিউ – ডিলারের হিসাবে যোগ',
+  'Due (cash on delivery)': 'ডিউ (ক্যাশ অন ডেলিভারি)', 'Collected as': 'যেভাবে আদায়',
   'Dealer gift': 'ডিলার গিফট', 'Product replacement': 'পণ্য রিপ্লেস', 'Free goods': 'ফ্রি পণ্য', 'Goods given free, at cost': 'ফ্রি দেওয়া পণ্য, খরচ মূল্যে',
 }
