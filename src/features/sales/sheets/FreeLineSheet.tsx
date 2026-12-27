@@ -21,9 +21,10 @@ export interface FreeLine {
 export function FreeLineSheet({ mode, dealerId, onAdd }: { mode: FreeLine['free']; dealerId: string; onAdd: (line: FreeLine) => void }) {
   const { db } = useBooks()
   const gift = mode === 'gift'
+  const bonus = mode === 'bonus'
   const pool = db.products.filter((p) => p.kind === (gift ? 'gift' : 'finished') && !p.archived)
   // the dealer's returns, newest first, to replace against
-  const returns = gift ? [] : (db.returns || []).filter((r) => r.dealerId === dealerId && !r.sample).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 30)
+  const returns = gift || bonus ? [] : (db.returns || []).filter((r) => r.dealerId === dealerId && !r.sample).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 30)
   const [returnId, setReturnId] = useState('')
   const [productId, setProductId] = useState(pool[0]?.id || '')
   const [qty, setQty] = useState('')
@@ -37,19 +38,19 @@ export function FreeLineSheet({ mode, dealerId, onAdd }: { mode: FreeLine['free'
       setQty(String(first.qty))
     }
   }
-  const title = gift ? 'Add a gift' : 'Add a replacement'
+  const title = gift ? 'Add a gift' : bonus ? 'Add a free product' : 'Add a replacement'
   const note = !pool.length
     ? gift ? 'No gift items yet. Add bags, T-shirts and other gifts under Raw materials → Gift items, then order or buy them into stock.' : 'No finished products to give.'
     : p ? `${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} free in stock. Given free: the dealer pays nothing for it; it leaves stock on delivery and its cost counts as cost of the sale.` : ''
   return (
-    <FormSheet title={title} crumb="Sell to dealer" submit={gift ? 'Add gift' : 'Add replacement'} note={note}
+    <FormSheet title={title} crumb="Sell to dealer" submit={gift ? 'Add gift' : bonus ? 'Add free product' : 'Add replacement'} note={note}
       onSubmit={() => {
         if (!p) return gift ? 'Choose a gift item.' : 'Choose the product to give.'
         if (num(qty) <= 0) return 'Enter the quantity.'
         if (num(qty) > availableQty(db, p)) return `Only ${fmt(Math.max(availableQty(db, p), 0))} ${p.unit} of ${p.name} is free in stock.`
         onAdd({ productId: p.id, qty: num(qty), free: mode, returnId: returnId || undefined })
       }}>
-      {!gift && (
+      {!gift && !bonus && (
         <Field label="Replacing" hint="Pick the return or damage it makes good, or leave it open" wide>
           <select className="in" value={returnId} onChange={(e) => pickReturn(e.target.value)}>
             <option value="">Not tied to a return</option>
@@ -61,7 +62,7 @@ export function FreeLineSheet({ mode, dealerId, onAdd }: { mode: FreeLine['free'
           </select>
         </Field>
       )}
-      <Field label={gift ? 'Gift item' : 'Product given'} wide>
+      <Field label={gift ? 'Gift item' : bonus ? 'Free product (offer)' : 'Product given'} wide>
         <select className="in" value={productId} onChange={(e) => setProductId(e.target.value)}>
           {!pool.length && <option value="">{gift ? 'No gift items yet' : 'No products'}</option>}
           {pool.map((x) => <option key={x.id} value={x.id}>{x.name} · {fmt(Math.max(availableQty(db, x), 0))} {x.unit} in stock</option>)}

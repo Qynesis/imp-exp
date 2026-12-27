@@ -5,7 +5,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake server pokes at loose shapes on purpose */
 import assert from 'node:assert/strict'
-import { applyAction, emptyDb, invoiceDelivery, invoiceDue, invTotal, reservedQty, saleFacts, salesCostHeads, salesCostRows, type Db } from '../../shared/domain'
+import { applyAction, emptyDb, invoiceDelivery, invoiceDue, invTotal, reservedQty, saleFacts, freeGoodsByProduct, salesCostHeads, salesCostRows, type Db } from '../../shared/domain'
 import { BooksSync, HOLD_LIMIT_MS, newRows, remap } from '../../src/core/books/sync'
 import type { Req } from '../../src/core/books/commands'
 import { check } from './kit'
@@ -146,6 +146,23 @@ export async function run(): Promise<void> {
     db = applyAction(db, 'recordDelivery', { invoiceId: inv.id, date: '2026-12-27', lines: [{ productId: 'p1', qty: 10 }], via: 'own', receivedBy: '', note: '' } as any)
     db = applyAction(db, 'collect', { dealerId: 'd1', invoiceId: inv.id, amount: 700, method: 'Cash', collectedBy: '', date: '2026-12-27' })
     assert.equal(invoiceDue(db, db.invoices[0]), 0, 'collected on delivery: nothing due')
+  })
+
+  await check('bills: free products as an offer (10 bought, 1 free) hold and move stock and are tracked', () => {
+    let db = emptyDb()
+    db.products.push({ id: 'p1', name: 'Soap', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 40, price: 100, stock: 12, lowAt: 0 } as any)
+    db.products.push({ id: 'p2', name: 'Brush', code: '', categoryId: '', kind: 'finished', unit: 'pcs', pack: '', cost: 15, price: 30, stock: 5, lowAt: 0 } as any)
+    db.dealers.push({ ...dealer('Karim'), id: 'd1', terms: 'credit' } as any)
+    const lines = [{ productId: 'p1', qty: 10, price: 100 }, { productId: 'p1', qty: 1, price: 0, free: 'bonus' as const }, { productId: 'p2', qty: 3, price: 0, free: 'bonus' as const }]
+    const data = { dealerId: 'd1', soldBy: '', date: '2026-12-27', terms: 'credit' as const, method: 'Cash', discount: 0, received: 0, lines }
+    db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
+    const inv = db.invoices[0]
+    assert.equal(invTotal(inv), 1000, 'free units add nothing to the bill')
+    assert.equal(reservedQty(db, 'p1'), 11, 'sold and free units are held together')
+    db = applyAction(db, 'recordDelivery', { invoiceId: inv.id, date: '2026-12-27', lines: [{ productId: 'p1', qty: 11 }, { productId: 'p2', qty: 3 }], via: 'own', receivedBy: '', note: '' } as any)
+    assert.deepEqual(db.products.map((p) => p.stock), [1, 2], 'free units leave stock on delivery')
+    assert.deepEqual(freeGoodsByProduct(db, '2026-12-01', '2026-12-31').map((x) => [x.name, x.bonus, x.cost]), [['Brush', 3, 45], ['Soap', 1, 40]])
+    assert.ok(salesCostRows(db, '2026-12-01', '2026-12-31').every((r) => r.head === 'Free products (offer)'))
   })
 
   await check('sync: a record made here is found by its real id once the server numbered it (no "not found")', async () => {

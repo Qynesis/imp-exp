@@ -1,4 +1,4 @@
-import { byId, fdate, officeCostHead, officeCostWhat, fmt, invSubtotal, lineAmount, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
+import { byId, fdate, officeCostHead, officeCostWhat, fmt, invSubtotal, lineAmount, FREE_LINE, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
 import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { Barcode } from '@/components/barcode/Barcode'
 import type { InvoiceCopy } from './invoiceCopy'
@@ -71,7 +71,7 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
             const p = byId(db.products, l.productId)
             return (
               <tr key={i}>
-                <td>{p?.name || l.name}{l.free && <span className="inv-muted"> · {l.free === 'gift' ? 'Gift' : 'Replacement'}</span>}</td>
+                <td>{p?.name || l.name}{l.free && <span className="inv-muted"> · {FREE_LINE[l.free].label}</span>}</td>
                 <td className="r">{fmt(l.qty)} {p?.unit || l.unit}</td>
                 <td className="r">{l.free ? '0.00' : fmt(l.price)}</td>
                 <td className="r">{l.free ? '0.00' : <>{fmt(lineAmount(l))}{l.discount ? <div className="inv-muted">less {fmt(l.discount)}</div> : null}</>}</td>

@@ -52,7 +52,7 @@ model InvoiceLine {
   returnId  String?  @db.Uuid                         // replacement: the SalesReturn it makes good
   givenOn   DateTime? @db.Date                        // replacement added after approval: the day given (API: `date`)
 }
-enum FreeLineKind { replacement gift }
+enum FreeLineKind { replacement gift bonus }
 
 model QuoteLine {                                     // estimates keep the same line shape
   // … existing …
@@ -239,6 +239,24 @@ The same rows as `salesCostRows(db, from, to)` in `shared/domain/calc/expenses.t
   Free lines (replacement, gift) print rate and amount as `0.00`.
 - Validation (unchanged message): `received > total` → 400 `Received now cannot be more than the invoice total.`
 - Test: `tests/api/sync.test.ts`, case "bills: COD with an advance stays due…".
+
+## 7b. Free products as an offer (`free: bonus`)
+
+> ১০ পিস নিলে ১ বা ৩ বা আরও ফ্রি প্রডাক্ট দেওয়া হবে – ইনভেন্টরিতে প্রভাব পড়বে এবং ট্র্যাক করা যাবে।
+
+- A third kind of free line: `free: 'bonus'`, free units of a **finished** product given as an offer
+  (the same product as a sold line, e.g. 10 + 1, or another product). Enum: `FreeLineKind = replacement | gift | bonus`.
+- Same rules as the other free lines: `price = 0`, no discount (400 `<product> is given free: its price and discount must be 0.`);
+  a non-finished product → 400 `<product> cannot be given as a free product.`
+- **Inventory**: held for delivery when the bill is final, and taken out of stock when the warehouse
+  delivers it. Free stock is checked per product across sold and free lines.
+- **Money**: nothing is added to the bill or the dealer's due. The frozen `cost × qty` counts in the
+  cost of sales.
+- **Tracking**: Sales costs report rows with head *Free products (offer)*. `GET /expenses/sales-costs`
+  also returns `byProduct: [{ productId, name, unit, bonus, replacement, gift, cost, bills }]`
+  (= `freeGoodsByProduct(db, from, to)` in `calc/expenses.ts`).
+- Printed on both copies as "<product> · Free product" with rate and amount 0.00.
+- Test: `tests/api/sync.test.ts`, case "bills: free products as an offer…".
 
 ## 8. In the app (built)
 

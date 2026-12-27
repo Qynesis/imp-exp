@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { addDays, availableQty, isAdmin, invTaxLines, invSubtotal, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type InvoiceLine, type OfficeCost, type OfficeCostKind, type SalesQuote, salesCostHeads, officeCostHead, officeCostWhat, OFFICE_COST_HEAD } from '@shared/domain'
+import { addDays, availableQty, isAdmin, invTaxLines, invSubtotal, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invoiceDue, invTotal, newestFirst, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type InvoiceLine, type OfficeCost, type OfficeCostKind, type SalesQuote, FREE_LINE, salesCostHeads, officeCostHead, officeCostWhat, OFFICE_COST_HEAD } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { PageHead } from '@/components/PageHead'
 import { ScanBox } from '@/components/barcode/ScanBox'
@@ -54,7 +54,6 @@ const lineOff = (l: LineDraft) => {
   return Math.round((t.endsWith('%') ? (gross * num(t.slice(0, -1))) / 100 : num(t)) * 100) / 100
 }
 const toDraft = (l: InvoiceLine): LineDraft => ({ productId: l.productId, qty: String(l.qty), price: String(l.price), discount: l.discount ? String(l.discount) : '', free: l.free, returnId: l.returnId })
-const FREE_TEXT = { replacement: 'Replacement', gift: 'Gift' } as const
 interface Draft {
   draftId: string
   dealerId: string
@@ -341,11 +340,15 @@ export default function SellPage({ params }: FeatureRouteProps) {
                 return (
                   <div className={cls('line', l.free && 'free')} key={`${l.free || 'sale'}:${l.productId}:${i}`}>
                     <div className="line-name">
-                      <b>{p?.name}{l.free && <span className="test-tag">{FREE_TEXT[l.free]}</span>}</b>
+                      <b>{p?.name}{l.free && <span className="test-tag">{FREE_LINE[l.free].label}</span>}</b>
                       <small className={short ? 't-warn' : 't-muted'}>
                         {fmt(p ? availableQty(db, p) : 0)} {p?.unit} free in stock{p && reservedQty(db, p.id) ? ` · ${fmt(reservedQty(db, p.id))} held for delivery` : ''}
                         {ret ? ` · for the ${ret.condition === 'damaged' ? 'damaged' : 'returned'} goods of ${fdate(ret.date)}` : ''}
                       </small>
+                      {/* an offer: free units of the same product, right under the sold line (e.g. 10 bought, 1 free) */}
+                      {!l.free && !f.lines.some((x, j) => j > i && x.free === 'bonus' && x.productId === l.productId) && (
+                        <button type="button" className="link small" onClick={() => set({ lines: [...f.lines.slice(0, i + 1), { productId: l.productId, qty: '1', price: '0', discount: '', free: 'bonus' }, ...f.lines.slice(i + 1)] })}>+ Free {p?.unit || 'units'} of this product</button>
+                      )}
                     </div>
                     <label><span>Qty</span><input className="in" inputMode="decimal" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} aria-label={`Quantity of ${p?.name}`} /></label>
                     {l.free ? <span className="free-tag">0.00</span> : <label><span>Price</span><input className="in" inputMode="decimal" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} aria-label={`Price of ${p?.name}`} /></label>}
@@ -368,6 +371,15 @@ export default function SellPage({ params }: FeatureRouteProps) {
                   taken: f.lines.filter((l) => !l.free).map((l) => l.productId),
                   onAdd: (line) => setF((s) => ({ ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: String(line.price), discount: '' }] })),
                 })}>Add product</Button>
+                <Button icon="plus" variant="dashed" size="sm" onClick={() => sheets.open(FreeLineSheet, {
+                  mode: 'bonus', dealerId: f.dealerId,
+                  onAdd: (line) => setF((s) => {
+                    // the same free product twice adds up on one line
+                    const at = s.lines.findIndex((l) => l.free === 'bonus' && l.productId === line.productId)
+                    if (at >= 0) return { ...s, lines: s.lines.map((l, j) => (j === at ? { ...l, qty: String(num(l.qty) + line.qty) } : l)) }
+                    return { ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: '0', discount: '', free: 'bonus' }] }
+                  }),
+                })}>Add free product</Button>
                 <Button icon="restore" variant="dashed" size="sm" onClick={() => sheets.open(FreeLineSheet, {
                   mode: 'replacement', dealerId: f.dealerId,
                   onAdd: (line) => setF((s) => ({ ...s, lines: [...s.lines, { productId: line.productId, qty: String(line.qty), price: '0', discount: '', free: 'replacement', returnId: line.returnId }] })),

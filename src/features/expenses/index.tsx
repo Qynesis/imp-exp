@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  addDays, addMonths, byId, expenseAccountCalc, salesCostRows, expenseAccountTotals, expenseHeads, expenseRows, fdate, fmonth, FREQUENCIES, sum, thisMonth, tk, todayISO, type ISODate,
+  addDays, addMonths, byId, expenseAccountCalc, fmt, freeGoodsByProduct, salesCostRows, expenseAccountTotals, expenseHeads, expenseRows, fdate, fmonth, FREQUENCIES, sum, thisMonth, tk, todayISO, type ISODate,
 } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { ClipButton } from '@/components/attachments/Attachments'
@@ -159,6 +159,7 @@ function SalesCosts() {
     heads.set(r.head, h)
   }
   const rows = head ? all.filter((r) => r.head === head) : all
+  const freeGoods = freeGoodsByProduct(db, from, to)
   const bills = new Set(all.map((r) => r.invoiceId)).size
   const download = () => downloadCsv(`sales-costs-${from}-${to}.csv`, ['Date', 'Bill', 'Dealer', 'Head', 'Details', 'Paid by', 'Amount', 'Kind'],
     rows.map((r) => [r.date, r.invoiceId, byId(db.dealers, r.dealerId)?.name || '', r.head, r.details, r.method, r.amount, r.source === 'free' ? 'Goods given free (at cost)' : 'Expense']))
@@ -166,7 +167,7 @@ function SalesCosts() {
     <div className="stack">
       <div className="stats">
         <Stat icon="wallet" label="Sales costs paid" value={tk(sum(paid, (r) => r.amount))} sub={`${paid.length} entr${paid.length === 1 ? 'y' : 'ies'} · in the cashbook`} />
-        <Stat icon="tag" label="Replacements and gifts (at cost)" value={tk(sum(free, (r) => r.amount))} sub={`${free.length} line(s) · out of stock, in cost of sales`} />
+        <Stat icon="tag" label="Free goods (at cost)" value={tk(sum(free, (r) => r.amount))} sub={`${free.length} line(s) · out of stock, in cost of sales`} />
         <Stat icon="receipt" label="Bills with sales costs" value={String(bills)} sub={`${fdate(from)} to ${fdate(to)}`} />
         <Stat icon="chart" label="All sales costs" value={tk(sum(all, (r) => r.amount))} />
       </div>
@@ -180,6 +181,16 @@ function SalesCosts() {
             { label: 'Head', primary: true, render: (x) => <span className="two-line"><b>{x.h}</b><small className="t-muted">{x.free ? 'Goods given free, at cost' : 'Expense'}</small></span> },
             { label: 'Entries', align: 'right', render: (x) => x.count },
             { label: 'Amount', align: 'right', render: (x) => <b className={cls(head === x.h && 't-warn')}>{tk(x.amount)}</b> },
+          ]} />
+      </Card>
+      <Card icon="box" title="Free goods by product" sub="Free products given as offers, replacements and gifts in this period – they left stock through Delivery and count in the cost of sales.">
+        <DataTable rows={freeGoods} rowKey={(x) => x.productId} empty="No free goods in this period."
+          columns={[
+            { label: 'Product', primary: true, render: (x) => <span className="two-line"><b>{x.name}</b><small className="t-muted">on {x.bills} bill{x.bills === 1 ? '' : 's'}</small></span> },
+            { label: 'Free (offer)', align: 'right', render: (x) => (x.bonus ? `${fmt(x.bonus)} ${x.unit}` : <span className="t-muted">—</span>) },
+            { label: 'Replacement', align: 'right', render: (x) => (x.replacement ? `${fmt(x.replacement)} ${x.unit}` : <span className="t-muted">—</span>) },
+            { label: 'Gift', align: 'right', render: (x) => (x.gift ? `${fmt(x.gift)} ${x.unit}` : <span className="t-muted">—</span>) },
+            { label: 'At cost', align: 'right', render: (x) => <b>{tk(x.cost)}</b> },
           ]} />
       </Card>
       <Card icon="receipt" title={head ? `${head}: every entry` : 'Every sales cost'} sub={`${rows.length} entr${rows.length === 1 ? 'y' : 'ies'} · ${tk(sum(rows, (r) => r.amount))}`}

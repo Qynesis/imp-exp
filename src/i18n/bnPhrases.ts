@@ -1401,5 +1401,7 @@ export const BN_PHRASES: Record<string, string> = {
   'Payment now': 'এখন পেমেন্ট', 'Full payment': 'ফুল পেমেন্ট', 'Advance / part': 'এডভান্স / আংশিক', 'Nothing now': 'এখন কিছু না',
   'Received now': 'এখন পাওয়া', 'Paid as': 'যেভাবে পরিশোধ', 'Due – collect on delivery': 'ডিউ – ডেলিভারিতে আদায়', 'Due – added to the dealer’s account': 'ডিউ – ডিলারের হিসাবে যোগ',
   'Due (cash on delivery)': 'ডিউ (ক্যাশ অন ডেলিভারি)', 'Collected as': 'যেভাবে আদায়',
+  'Free product': 'ফ্রি পণ্য', 'Add free product': 'ফ্রি পণ্য যোগ করুন', 'Add a free product': 'ফ্রি পণ্য যোগ করুন', 'Free product (offer)': 'ফ্রি পণ্য (অফার)',
+  'Free products (offer)': 'ফ্রি পণ্য (অফার)', 'Free goods by product': 'পণ্য অনুযায়ী ফ্রি পণ্য', 'Free goods (at cost)': 'ফ্রি পণ্য (খরচ মূল্যে)', 'Free (offer)': 'ফ্রি (অফার)',
   'Dealer gift': 'ডিলার গিফট', 'Product replacement': 'পণ্য রিপ্লেস', 'Free goods': 'ফ্রি পণ্য', 'Goods given free, at cost': 'ফ্রি দেওয়া পণ্য, খরচ মূল্যে',
 }
