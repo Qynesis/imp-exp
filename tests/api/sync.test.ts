@@ -18,7 +18,7 @@ function fakeServer() {
   let version = 1
   let n = 0
   const log: Req[] = []
-  const state = { offline: false, refuse: '' as string, fetches: 0 }
+  const state = { refreshFailure: false, offline: false, refuse: '' as string, fetches: 0 }
   const send = async (req: Req) => {
     log.push(req)
     if (state.offline) throw { status: 0, kind: 'network', message: 'offline' }
@@ -41,6 +41,7 @@ function fakeServer() {
   }
   const fetchBooks = async (v?: string) => {
     state.fetches++
+    if (state.refreshFailure) throw { kind: 'network', message: 'refresh unavailable' }
     if (v === String(version)) return { same: true as const, version: v }
     return { version: String(version), db: structuredClone(db) }
   }
@@ -121,6 +122,8 @@ export async function run(): Promise<void> {
     db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
     const id = db.invoices[0].id
     assert.equal(db.expenses[0].head, 'Labour tip', 'a written cost name is the expense head')
+    db.warehouses = [{ id: 'wh', name: 'Main', main: true } as any]
+    db = applyAction(db, 'sendInvoiceToWarehouse', { invoiceId: id, siteId: 'wh', date: '2026-12-02' })
     db = applyAction(db, 'recordDelivery', { invoiceId: id, date: '2026-12-02', lines: [{ productId: 'p1', qty: 10 }], via: 'pickup', receivedBy: '', note: '' } as any)
     const due = invoiceDue(db, db.invoices[0])
     db = applyAction(db, 'saveReplacements', { invoiceId: id, date: '2026-12-10', lines: [{ productId: 'p1', qty: 3 }] })
@@ -143,6 +146,8 @@ export async function run(): Promise<void> {
     db = applyAction(db, 'saveInvoice', { id: '', data, final: true })
     const inv = db.invoices[0]
     assert.equal(invoiceDue(db, inv), 700, 'an advance is taken off; the rest is due until delivery')
+    db.warehouses = [{ id: 'wh', name: 'Main', main: true } as any]
+    db = applyAction(db, 'sendInvoiceToWarehouse', { invoiceId: inv.id, siteId: 'wh', date: '2026-12-27' })
     db = applyAction(db, 'recordDelivery', { invoiceId: inv.id, date: '2026-12-27', lines: [{ productId: 'p1', qty: 10 }], via: 'own', receivedBy: '', note: '' } as any)
     db = applyAction(db, 'collect', { dealerId: 'd1', invoiceId: inv.id, amount: 700, method: 'Cash', collectedBy: '', date: '2026-12-27' })
     assert.equal(invoiceDue(db, db.invoices[0]), 0, 'collected on delivery: nothing due')
@@ -159,6 +164,8 @@ export async function run(): Promise<void> {
     const inv = db.invoices[0]
     assert.equal(invTotal(inv), 1000, 'free units add nothing to the bill')
     assert.equal(reservedQty(db, 'p1'), 11, 'sold and free units are held together')
+    db.warehouses = [{ id: 'wh', name: 'Main', main: true } as any]
+    db = applyAction(db, 'sendInvoiceToWarehouse', { invoiceId: inv.id, siteId: 'wh', date: '2026-12-27' })
     db = applyAction(db, 'recordDelivery', { invoiceId: inv.id, date: '2026-12-27', lines: [{ productId: 'p1', qty: 11 }, { productId: 'p2', qty: 3 }], via: 'own', receivedBy: '', note: '' } as any)
     assert.deepEqual(db.products.map((p) => p.stock), [1, 2], 'free units leave stock on delivery')
     assert.deepEqual(freeGoodsByProduct(db, '2026-12-01', '2026-12-31').map((x) => [x.name, x.bonus, x.cost]), [['Brush', 3, 45], ['Soap', 1, 40]])
@@ -291,6 +298,22 @@ export async function run(): Promise<void> {
     b.dealers.push({ ...dealer('X'), id: 'd9' } as any)
     assert.deepEqual(newRows(a, b), [{ collection: 'dealers', id: 'd9' }])
     assert.deepEqual(remap({ trip: { dealerId: 'd9', lines: [{ id: 'd9' }] }, n: 1 }, new Map([['d9', 'srv-1']])), { trip: { dealerId: 'srv-1', lines: [{ id: 'srv-1' }] }, n: 1 })
+  })
+
+  await check('sync: confirmed writes survive a failed refresh and are not replayed', async () => {
+    const f = fakeServer()
+    const sync = f.sync()
+    await sync.load()
+    f.state.refreshFailure = true
+    assert.equal(sync.act('saveDealer', dealer('Refresh check')), null)
+    assert.equal(await sync.saveNow(), null)
+    assert.equal(sync.shown?.dealers[0].name, 'Refresh check')
+    assert.match(sync.notice, /Changes saved/)
+    assert.equal(sync.pending, 0)
+    f.state.refreshFailure = false
+    await sync.load()
+    assert.equal(sync.shown?.dealers[0].id, 'srv-1')
+    assert.equal(f.log.length, 1)
   })
 
   await check('sync: a change shows at once, is sent, and the books are downloaded ONCE for a burst', async () => {

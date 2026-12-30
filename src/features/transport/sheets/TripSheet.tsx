@@ -44,7 +44,7 @@ export function TripSheet(preset: Preset) {
     paidNow: '', fuel: '', allowance: '', toll: '', loading: '', method: 'Cash',
   }))
   const hired = v.mode === 'hired'
-  const dealerInvoices = db.invoices.filter((i) => i.status === 'final' && i.dealerId === v.dealerId).slice(-12).reverse()
+  const dealerInvoices = db.invoices.filter((i) => i.status === 'final' && i.warehouseId !== null && i.dealerId === v.dealerId).slice(-12).reverse()
   const openOrders = db.factoryOrders.filter((o) => o.receipts.reduce((s, r) => s + r.qty, 0) < o.qty || o.id === v.orderId)
   const imports = db.imports.filter((s) => s.direction !== 'export' && (!s.steps.warehouse?.date || s.id === v.shipmentId))
 

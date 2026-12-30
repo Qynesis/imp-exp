@@ -3,7 +3,7 @@
  * Run `npm run gen:api` after a backend DTO changes.
  *
  * One type per request body (…Body) and query (…Query) the server validates. Fields with a
- * server default are optional here. 196 types.
+ * server default are optional here. 200 types.
  */
 // ---------------------------------------------------------------- src/modules/assistant/dto/assistant.dto.ts
 export type ChatBody = {
@@ -1035,7 +1035,7 @@ export type ProductListQuery = {
   page?: number
   size?: number
   q?: string
-  kind?: "finished" | "raw" | "packaging"
+  kind?: "finished" | "raw" | "packaging" | "gift"
   categoryId?: string
   archived?: "true" | "false"
   lowStock?: "true" | "false"
@@ -1044,7 +1044,7 @@ export type ProductBody = {
   code?: string
   name: string
   categoryId?: null | string
-  kind?: "finished" | "raw" | "packaging"
+  kind?: "finished" | "raw" | "packaging" | "gift"
   unit: string
   pack?: string
   cost?: number
@@ -1065,7 +1065,7 @@ export type UpdateProductBody = {
   code?: string
   name?: string
   categoryId?: null | string
-  kind?: "finished" | "raw" | "packaging"
+  kind?: "finished" | "raw" | "packaging" | "gift"
   unit?: string
   pack?: string
   cost?: number
@@ -1253,6 +1253,7 @@ export type CollectionBody = {
   amount: number
   method: string
   collectedById?: string
+  transactionRef?: string
   attachments?: {
     id: string
     name: string
@@ -1300,6 +1301,8 @@ export type DeliveryListQuery = {
 export type DeliveryBody = {
   invoiceId: string
   date: string
+  siteId?: string
+  subInvoiceId?: string
   lines: {
     productId: string
     qty: number
@@ -1309,6 +1312,10 @@ export type DeliveryBody = {
   parcelId?: string
   receivedBy?: string
   note?: string
+}
+export type HandoffBody = {
+  siteId: string
+  date: string
 }
 export type InvoiceListQuery = {
   page?: number
@@ -1324,6 +1331,7 @@ export type InvoiceListQuery = {
   sample?: "true" | "false"
 }
 export type InvoiceBody = {
+  invoiceNo?: string | null
   dealerId: string
   date: string
   soldById?: string
@@ -1331,11 +1339,14 @@ export type InvoiceBody = {
   discount?: number
   received?: number
   method?: string
-  lines: {
+  lines: ({
     productId: string
     qty: number
     price: number
-  }[]
+    discount?: number
+    free?: "replacement" | "gift" | "bonus"
+    returnId?: string
+  })[]
   taxes?: ({
     rateId?: string
     name: string
@@ -1348,12 +1359,20 @@ export type InvoiceBody = {
   officeNote?: string
   officeCosts?: ({
     kind: "transport" | "cod" | "loading" | "packing" | "other"
+    head?: string
     label?: string
     amount: number
     method: string
   })[]
   deliverNow?: boolean
   quoteId?: string
+}
+export type PlanBody = {
+  date: string
+  lines: {
+    productId: string
+    qty: number
+  }[]
 }
 export type QuoteListQuery = {
   page?: number
@@ -1372,16 +1391,28 @@ export type QuoteBody = {
   discount?: number
   validUntil?: string
   note?: string
-  lines: {
+  lines: ({
     productId: string
     qty: number
     price: number
-  }[]
+    discount?: number
+    free?: "replacement" | "gift" | "bonus"
+    returnId?: string
+  })[]
 }
 export type QuoteStatusBody = {
   status: "sent" | "approved" | "rejected"
   date: string
   answer?: string
+}
+export type ReplacementsBody = {
+  date: string
+  lines: {
+    productId: string
+    qty: number
+    returnId?: string
+    date?: string
+  }[]
 }
 export type ReturnListQuery = {
   page?: number
@@ -1406,6 +1437,13 @@ export type ReturnBody = {
   reason: string
   note?: string
 }
+export type SalesReviewBody = {
+  decision: "approved"
+  reason?: string
+} | {
+  decision: "declined"
+  reason: string
+}
 
 // ---------------------------------------------------------------- src/modules/settings/dto/settings.dto.ts
 export type AccountHeadBody = {
@@ -1413,6 +1451,7 @@ export type AccountHeadBody = {
   code?: string
   group?: "expense" | "income"
   note?: string
+  salesCost?: boolean
 }
 export type ArchiveBody = {
   archived: boolean
@@ -1619,7 +1658,7 @@ export type CreateUserBody = {
   employeeId?: string
 }
 export type GrantsBody = {
-  grants: ("records.edit" | "records.delete")[]
+  grants: ("records.edit" | "records.delete" | "subInvoices.approve")[]
 }
 export type HoldBody = {
   reason: string
@@ -1662,7 +1701,7 @@ export type MonthQuery = {
   month?: string
 }
 export type ProductOverviewQuery = {
-  kind?: "finished" | "raw" | "packaging" | "materials"
+  kind?: "finished" | "raw" | "packaging" | "gift" | "materials"
   days?: number
 }
 export type ViewsRangeQuery = {
@@ -1670,7 +1709,7 @@ export type ViewsRangeQuery = {
   to?: string
 }
 export type RawMaterialsQuery = {
-  kind?: "all" | "raw" | "packaging" | "low" | "archived"
+  kind?: "all" | "raw" | "packaging" | "gift" | "low" | "archived"
   source?: "import" | "supplier" | "factory" | "workshop"
   categoryId?: string
   q?: string

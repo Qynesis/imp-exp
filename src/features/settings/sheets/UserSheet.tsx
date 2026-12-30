@@ -172,16 +172,20 @@ export function UserSheet({ userId, employeeId }: { userId?: string; employeeId?
 function GrantsBox({ userId, name, grants, onDone }: { userId: string; name: string; grants: string[]; onDone: () => void }) {
   const { call } = useBooks()
   const toast = useToast()
+  const [review, setReview] = useState(grants.includes('subInvoices.approve'))
   const [edit, setEdit] = useState(grants.includes('records.edit'))
   const [del, setDel] = useState(grants.includes('records.delete'))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const dirty = edit !== grants.includes('records.edit') || del !== grants.includes('records.delete')
+  const dirty = review !== grants.includes('subInvoices.approve') || edit !== grants.includes('records.edit') || del !== grants.includes('records.delete')
   const save = async () => {
     setErr('')
     setBusy(true)
     try {
-      await call('PUT', `admins/${encodeURIComponent(userId)}/grants`, { grants: [edit && 'records.edit', del && 'records.delete'].filter(Boolean) })
+      await call('PUT', `admins/${encodeURIComponent(userId)}/grants`, { grants: [
+        ...grants.filter((g) => !['records.edit', 'records.delete', 'subInvoices.approve'].includes(g)),
+        edit && 'records.edit', del && 'records.delete', review && 'subInvoices.approve',
+      ].filter(Boolean) })
       toast(`${name}'s rights are saved. They apply from their next action.`)
       onDone()
     } catch (e) {
@@ -192,6 +196,8 @@ function GrantsBox({ userId, name, grants, onDone }: { userId: string; name: str
   }
   return (
     <div className="kv-list boxed">
+      <b>Dealer sub-invoices</b>
+      <label className="check"><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} /> <span>May approve or decline individual sub-invoices for dispatch</span></label>
       <b>Correcting saved records</b>
       <small className="t-muted">Payments, expenses, advances, salary payments, transfers, tax payments, factory bills, returns, stock adjustments and final bills. Every change needs a reason and is kept in the audit log.</small>
       {err && <div className="err" role="alert">{err}</div>}

@@ -176,3 +176,12 @@ await downloadFile(file.id, token!, file.name)
    screens directly, **not** exported from `index.ts`): a `query` with `providesTags`, or a
    `mutation` with `invalidatesTags`.
 3. Use the generated hook (`useXxxQuery` / `useXxxMutation`) in the screen.
+
+### API integration checks
+
+Run `node tests/api/reference.mjs` to verify hook exports against the checked-in
+reference. Pass the backend reference path as the first argument to check another
+copy. The diagnostic endpoints in `endpoints/health.api.ts` are opt-in.
+Run `npm run test:commands` for command routes and `npm run test:api` for mock
+requests, validation errors, offline retries and refresh failures. These checks
+do not use production data or establish live server availability.

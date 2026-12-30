@@ -235,6 +235,7 @@ const ACCESS_NOTES: Record<string, string> = {
   'POST assistant/chat': 'signed in – reads only the role-masked books, no tools for screens the role cannot open (20 a minute)',
   'GET employees/:id/profile': 'employees: view, or the person themself',
   'POST invoices/:id/approve': 'admin (Superadmin or Admin) – pending bills only',
+  'POST invoices/:id/sub-invoices/:number/review': 'Superadmin or admin granted subInvoices.approve',
   'POST invoices/:id/decline': 'admin (Superadmin or Admin) – pending bills only',
   'GET books': 'signed in – role-masked: only the screens the role can open, costs/profit/pay per role',
   'GET books/version': 'signed in – the version of their own role-masked books',

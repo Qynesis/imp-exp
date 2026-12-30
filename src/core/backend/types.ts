@@ -87,7 +87,7 @@ export interface Me {
   grants?: RecordGrant[]
 }
 
-export type RecordGrant = 'records.edit' | 'records.delete'
+export type RecordGrant = 'subInvoices.approve' | 'records.edit' | 'records.delete'
 
 export interface LoginBody {
   /** Email or phone number, typed any way. */

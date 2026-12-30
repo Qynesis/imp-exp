@@ -1,3 +1,4 @@
+import { siteLabel, pendingSubInvoices } from '@shared/domain'
 import { useState } from 'react'
 import { byId, fdate, fmt, fshort, hasSampleDelivery, invoiceDelivery, lastNDays, loadingList, pendingDeliveries, returnsBetween, tk, type Delivery, type Invoice } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
@@ -6,6 +7,7 @@ import { PageHead } from '@/components/PageHead'
 import { go } from '@/core/router'
 import { useBooks } from '@/core/store/context'
 import { BookCourierSheet } from '@/features/courier/BookCourierSheet'
+import { RecentInvoices } from '@/features/sales/RecentInvoices'
 import { ViewInvoiceSheet } from '@/features/sales/sheets/ViewInvoiceSheet'
 import { TripSheet } from '@/features/transport/sheets/TripSheet'
 import { Button, Card, DataTable, Pill, Segmented, Stat, useConfirm, usePrint, useSheets, useToast, SearchBox } from '@/ui'
@@ -14,8 +16,8 @@ import { CloseRestSheet } from './sheets/CloseRestSheet'
 import { DeliverSheet } from './sheets/DeliverSheet'
 import { ReturnSheet } from './sheets/ReturnSheet'
 
-type Tab = 'pending' | 'delivered' | 'returns'
-const TABS: Tab[] = ['pending', 'delivered', 'returns']
+type Tab = 'invoices' | 'pending' | 'delivered' | 'returns'
+const TABS: Tab[] = ['pending', 'invoices', 'delivered', 'returns']
 const VIA: Record<string, string> = { own: 'Our vehicle', courier: 'Courier', hired: 'Hired transport', pickup: 'Collected' }
 
 /** #/deliveries: bills waiting for goods, what went out, and what came back. */
@@ -57,9 +59,10 @@ export default function DeliveriesPage({ params: [tabParam] }: FeatureRouteProps
         </div>
       )}
       <Segmented<Tab> label="Delivery section" value={tab} onChange={(t) => go(t === 'pending' ? 'deliveries' : 'deliveries/' + t)} options={[
-        { value: 'pending', label: `Pending (${pending.length})` }, { value: 'delivered', label: 'Delivered' }, { value: 'returns', label: `Returns (${(db.returns || []).length})` },
+        { value: 'pending', label: `Pending (${pending.length})` }, { value: 'invoices', label: 'Warehouse invoices' }, { value: 'delivered', label: 'Delivered' }, { value: 'returns', label: `Returns (${(db.returns || []).length})` },
       ]} />
       {tab === 'pending' && <PendingTab rows={pending} open={(inv) => sheets.open(ViewInvoiceSheet, { invoiceId: inv.id })} />}
+      {tab === 'invoices' && <RecentInvoices warehouse />}
       {tab === 'delivered' && <DeliveredTab />}
       {tab === 'returns' && <ReturnsTab />}
     </>
@@ -95,11 +98,14 @@ function PendingTab({ rows: all, open }: { rows: ReturnType<typeof pendingDelive
         columns={[
           { label: 'Bill', primary: true, render: (x) => <span className="two-line"><b>{x.inv.id}{x.inv.sample && <span className="test-tag">sample</span>}</b><small>{fdate(x.inv.date)}{x.d.waitingDays ? ` · ${x.d.waitingDays} days waiting` : ' · today'}</small></span> },
           { label: 'Dealer', render: (x) => <span className="two-line"><span>{byId(db.dealers, x.inv.dealerId)?.name}</span><small className="t-muted">{byId(db.dealers, x.inv.dealerId)?.area}</small></span> },
+          { label: 'Warehouse', render: (x) => siteLabel(byId(db.warehouses || [], x.inv.warehouseId || '')) || 'Legacy' },
           { label: 'Still to go', render: (x) => <span className="t-muted">{x.d.lines.filter((l) => l.remaining > 0).map((l) => `${fmt(l.remaining)} ${l.unit} ${l.name}`).join(', ')}</span> },
           { label: 'Status', render: (x) => <Pill tone={x.d.status === 'partial' ? 'info' : x.d.waitingDays > 3 ? 'warn' : 'neutral'}>{x.d.status === 'partial' ? 'Part delivered' : 'Pending'}</Pill> },
           { label: '', align: 'right', render: (x) => (
             <span className="row-actions edit-only" onClick={(e) => e.stopPropagation()}>
-              <Button size="sm" icon="check" onClick={() => sheets.open(DeliverSheet, { invoiceId: x.inv.id })}>Deliver</Button>
+              {pendingSubInvoices(db, x.inv.id).length
+                ? <Button size="sm" onClick={() => open(x.inv)}>Sub-invoices</Button>
+                : <Button size="sm" icon="check" onClick={() => sheets.open(DeliverSheet, { invoiceId: x.inv.id })}>Deliver</Button>}
               <Button size="sm" variant="secondary" icon="truck" onClick={() => sheets.open(TripSheet, { purpose: 'delivery', dealerId: x.inv.dealerId, invoiceId: x.inv.id })}>Trip</Button>
               <Button size="sm" variant="secondary" icon="parcel" onClick={() => sheets.open(BookCourierSheet, { invoiceId: x.inv.id })}>Courier</Button>
               <Button size="sm" variant="ghost" icon="close" onClick={() => sheets.open(CloseRestSheet, { invoiceId: x.inv.id })}>Close rest</Button>
@@ -141,6 +147,7 @@ function DeliveredTab() {
           { label: 'Bill', align: 'right', render: (x) => { const inv = byId(db.invoices, x.invoiceId); const st = inv ? invoiceDelivery(db, inv).status : 'delivered'; return <Pill tone={st === 'delivered' ? 'good' : 'info'}>{st === 'delivered' ? 'Complete' : 'Part delivered'}</Pill> } },
           { label: '', align: 'right', render: (x) => (
             <span className="row-actions" onClick={(e) => e.stopPropagation()}>
+              {!x.cancelled && byId(db.invoices, x.invoiceId)?.status === 'final' && <Button size="sm" variant="secondary" icon="print" onClick={() => print(<DeliveryChallan db={db} x={x} subInvoice />)}>Sub-invoice</Button>}
               {!x.cancelled && <Button size="sm" variant="secondary" icon="print" onClick={() => print(<DeliveryChallan db={db} x={x} />)}>Challan</Button>}
               <Button size="sm" variant="ghost" icon="undo" className="edit-only" onClick={() => void undo(x)}>Undo</Button>
             </span>

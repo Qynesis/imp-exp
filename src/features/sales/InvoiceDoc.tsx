@@ -1,9 +1,9 @@
-import { byId, fdate, officeCostHead, officeCostWhat, fmt, invSubtotal, lineAmount, FREE_LINE, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
+import { dealerLedger, byId, fdate, officeCostHead, officeCostWhat, fmt, invSubtotal, lineAmount, FREE_LINE, invTaxLines, invTotal, taxSettings, tk, type Db, type Invoice } from '@shared/domain'
 import { COMPANY_NAME, companyLogo } from '@/config/brand'
 import { Barcode } from '@/components/barcode/Barcode'
 import type { InvoiceCopy } from './invoiceCopy'
 
-type DocInvoice = Pick<Invoice, 'id' | 'status' | 'date' | 'dealerId' | 'terms' | 'lines' | 'discount' | 'received'> & Partial<Pick<Invoice, 'taxes' | 'officeCosts' | 'officeNote' | 'approval' | 'soldBy'>>
+type DocInvoice = Pick<Invoice, 'id' | 'status' | 'date' | 'dealerId' | 'terms' | 'lines' | 'discount' | 'received'> & Partial<Pick<Invoice, 'invoiceNo' | 'taxes' | 'officeCosts' | 'officeNote' | 'approval' | 'soldBy'>>
 
 const TITLE: Record<Invoice['status'], string> = { draft: 'Draft invoice', pending: 'Invoice – waiting for approval', declined: 'Invoice – declined', final: 'Invoice' }
 
@@ -29,7 +29,11 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
   const dealer = byId(db.dealers, inv.dealerId)
   const co = db.company
   const total = invTotal(inv)
-  const received = inv.received || 0
+  const debt = !estimate && inv.status === 'final' && dealer
+    ? dealerLedger(db, dealer.id).debts.find((d) => d.id === inv.id) : undefined
+  const due = Math.max(0, debt?.out ?? (total - (inv.received || 0)))
+  const credited = debt?.credited || 0
+  const received = total - due - credited
   const contact = [co.address, co.phone].filter(Boolean).join(' · ')
   const tax = taxSettings(db)
   const taxLines = invTaxLines(inv)
@@ -47,7 +51,7 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
         <div className="inv-right">
           {copy && !estimate && <div className={`inv-copy ${copy}`}>{copy === 'office' ? 'Office copy' : 'Customer copy'}</div>}
           <div className="inv-title">{estimate ? 'Estimate' : TITLE[inv.status]}</div>
-          <div className="inv-muted">{inv.id} · {fdate(inv.date)}</div>
+          <div className="inv-muted">{inv.invoiceNo || inv.id} · {fdate(inv.date)}</div>
           {inv.status === 'final' && !estimate && <Barcode className="inv-barcode" value={inv.id} height={30} />}
         </div>
       </div>
@@ -87,7 +91,8 @@ export function InvoiceDoc({ db, inv, estimate, copy }: { db: Db; inv: DocInvoic
         {taxLines.map((t) => <div key={t.name}><span>{t.name}{t.inclusive ? ' (included)' : ''}</span><span>{tk(t.amount)}</span></div>)}
         <div className="total"><span>{estimate ? 'Estimated total' : 'Total'}</span><span>{tk(total)}</span></div>
         {!estimate && <div><span>Paid</span><span>{tk(received)}</span></div>}
-        {!estimate && <div className="strong"><span>{inv.terms === 'cod' && total - received > 0 ? 'Due (cash on delivery)' : 'Due'}</span><span>{tk(total - received)}</span></div>}
+        {credited > 0 && <div><span>Credits</span><span>{tk(credited)}</span></div>}
+        {!estimate && <div className="strong"><span>{inv.terms === 'cod' && due > 0 ? 'Due (cash on delivery)' : 'Due'}</span><span>{tk(due)}</span></div>}
       </div>
       {copy === 'office' && !estimate && <OfficePart db={db} inv={inv} total={total} />}
       {estimate && <p className="inv-note">{estimate.validUntil ? `Prices hold until ${fdate(estimate.validUntil)}. ` : ''}{estimate.note} Please confirm and we will send the bill.</p>}

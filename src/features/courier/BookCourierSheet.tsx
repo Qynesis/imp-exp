@@ -15,7 +15,7 @@ export function BookCourierSheet({ invoiceId }: { invoiceId?: string }) {
   const { close } = useSheetItem()
   const { book, areas } = useCourier()
   const couriers = enabledCouriers(db)
-  const recent = db.invoices.filter((i) => i.status === 'final').slice(-40).reverse()
+  const recent = db.invoices.filter((i) => i.status === 'final' && i.warehouseId !== null).slice(-40).reverse()
   const first = byId(db.invoices, invoiceId)
   const start = first ? parcelDefaults(db, first) : null
   const [v, set, bind, nbind] = useForm({

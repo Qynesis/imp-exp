@@ -68,6 +68,8 @@ export interface Receivable {
 
 export type InvoiceStatus = 'draft' | 'final'
 export interface Invoice {
+  warehouseId?: string | null
+  warehouseSentOn?: ISODate | null
   id: string
   no: string | null
   status: InvoiceStatus
@@ -86,6 +88,7 @@ export interface Invoice {
 export interface InvoiceListParams extends ListParams { status?: InvoiceStatus; dealerId?: string; pending?: boolean; sample?: boolean }
 
 export interface Collection {
+  transactionRef?: string | null
   id: string
   date: ISODate
   dealerId: string
@@ -98,6 +101,8 @@ export interface Collection {
 
 export interface DeliveryLine { productId: string; qty: number; product: { name: string; unit: string } }
 export interface Delivery {
+  subInvoiceId?: string | null
+  siteId?: string | null
   id: string
   no: string
   date: ISODate
@@ -112,6 +117,8 @@ export interface Delivery {
   lines: DeliveryLine[]
 }
 export interface PendingDelivery {
+  warehouseId?: string
+  warehouseSentOn?: ISODate
   id: string
   no: string | null
   date: ISODate

@@ -12,6 +12,8 @@ export interface Column<R> {
   primary?: boolean
   /** The value written to CSV and Excel, when the screen text is not right for a file. */
   exportValue?: (row: R) => string | number
+  /** Split a stacked cell into individually sortable spreadsheet columns. */
+  exportFields?: { label: string; value: (row: R) => string | number }[]
 }
 
 interface Props<R> {
@@ -39,8 +41,10 @@ const screenName = () => (typeof location !== 'undefined' ? location.hash.replac
 export function DataTable<R>({ columns, rows: all, onRow, empty = 'Nothing here yet.', rowKey = defaultKey, rowClass, pageSize = 25, exportName }: Props<R>) {
   const { rows, pager } = usePaged(all, pageSize, exportName !== false && all.length >= 5 ? (kind) => {
     // columns without a heading hold buttons: nothing to export
-    const cols = columns.filter((c) => c.label)
-    const data = all.map((r) => cols.map((c) => (c.exportValue ? c.exportValue(r) : asNumber(nodeText(c.render(r))))))
+    const cols = columns.filter((c) => c.label).flatMap((c) => c.exportFields ?? [{
+      label: c.label, value: c.exportValue ?? ((r: R) => asNumber(nodeText(c.render(r)))),
+    }])
+    const data = all.map((r) => cols.map((c) => c.value(r)))
     exportTable(kind, exportName || screenName(), cols.map((c) => c.label), data)
   } : undefined)
   if (!all.length) return <Empty>{empty}</Empty>

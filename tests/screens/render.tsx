@@ -16,9 +16,9 @@ import { FEATURES } from '@/app/features'
 
 /** Screens whose tab is in the URL (#/warehouse/log): every tab is rendered. */
 export const URL_TABS: Record<string, string[]> = {
-  courier: ['parcels', 'track', 'couriers'], deliveries: ['pending', 'delivered', 'returns'], employees: ['people', 'register', 'leave', 'places', 'payroll'],
+  courier: ['parcels', 'track', 'couriers'], deliveries: ['pending', 'invoices', 'delivered', 'returns'], employees: ['people', 'register', 'leave', 'places', 'payroll'],
   messages: ['send', 'log', 'settings'], trade: ['overview', 'list', 'lc', 'calculator', 'partners'], transport: ['trips', 'vehicles', 'transporters', 'costs'],
-  warehouse: ['in', 'log', 'stock', 'moves', 'sources', 'sites'],
+  warehouse: ['in', 'dispatch', 'log', 'stock', 'moves', 'sources', 'sites'],
 }
 
 export async function renderAll(db: Db, me: Me): Promise<{ screen: string; error?: string; where?: string }[]> {
@@ -98,4 +98,38 @@ export async function renderSheets(db: Db, me: Me): Promise<{ sheet: string; err
     }
   }
   return out
+}
+
+/** Exercise warehouse handoffs without using any external accounts or services. */
+export async function checkInvoiceVisibility(seed: Db, me: Me) {
+  const { default: Warehouse } = await import('@/features/warehouse')
+  const { default: Deliveries } = await import('@/features/deliveries')
+  const { default: Sales } = await import('@/features/sales')
+  const { ViewInvoiceSheet } = await import('@/features/sales/sheets/ViewInvoiceSheet')
+  const db = structuredClone(seed)
+  const base = db.invoices.find((x) => x.status === 'final')!
+  const parent = { ...base, id: 'TRACK-001', warehouseId: 'east', warehouseSentById: me.id, warehouseSentOn: base.date, stockOnDelivery: true, sample: false }
+  db.invoices = [parent, { ...parent, id: 'UNSENT-002', warehouseId: null }, { ...parent, id: 'DONE-003' }]
+  db.warehouses = [{ id: 'east', name: 'East warehouse' } as NonNullable<Db['warehouses']>[number]]
+  db.subInvoices = [{ id: 'SI-71', date: base.date, invoiceId: parent.id, status: 'pending', createdBy: 'picker', lines: parent.lines }]
+  db.deliveries = [{ id: 'DL-2', date: base.date, ts: 1, dealerId: base.dealerId, invoiceId: 'DONE-003', lines: parent.lines, via: 'pickup', note: '', receivedBy: '' }]
+  db.users.push({ id: 'picker', name: 'Warehouse Operator', email: '', employeeId: '', roleId: 'picker' })
+  db.roles.push({ id: 'picker', name: 'Custom stock team', perms: {} })
+  for (const access of ['warehouse', 'deliveries', 'admin'] as const) {
+    const admin = access === 'admin'
+    const user = admin ? me : { ...me, id: 'picker', isSuperadmin: false, isAdmin: false, grants: [] }
+    db.roles.at(-1)!.perms = admin ? {} : { [access]: 'edit' }
+    store.dispatch(signedIn({ token: 'render-check', user, remember: false }))
+    const value = { db, session: { userId: user.id }, sync: 'saved' } as StoreValue
+    const render = (child: React.ReactNode) => renderToString(h(Provider, { store }, h(StoreContext.Provider, { value }, h(UIProvider, null, child))))
+    const list = render(admin ? h(Sales, { params: [] }) : access === 'warehouse' ? h(Warehouse, { params: ['dispatch'] }) : h(Deliveries, { params: ['invoices'] }))
+    const detail = render(h(ViewInvoiceSheet, { invoiceId: parent.id }))
+    for (const text of ['TRACK-001', 'DONE-003', 'East warehouse', 'With admin']) {
+      if (!list.includes(text)) throw new Error(`${access} list missing ${text}`)
+    }
+    if (list.includes('UNSENT-002') !== admin) throw new Error(`${access} assignment visibility`)
+    if (!detail.includes('Warehouse Operator') || !detail.includes('Superadmin') || !detail.includes('SI-71')) throw new Error(`${access} tracking history`)
+    if (detail.includes('>Approve</button>') !== admin) throw new Error(`${access} review controls`)
+    if (admin && !list.includes('Warehouse Operator')) throw new Error('Missing warehouse submitter in Sales')
+  }
 }

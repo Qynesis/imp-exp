@@ -5,27 +5,33 @@ import { Button, cls, Icon, Sheet, useConfirm, useSheets, useToast, type SheetCo
 import { ACCEPT_FILES, fileSize, uploadFile } from './upload'
 
 /** Pick files (camera on phones) and upload them; calls `onAdded` with each one. */
-function PickButton({ onAdded, label = 'Attach receipt', small }: { onAdded: (a: Attachment) => void; label?: string; small?: boolean }) {
+function PickButton({ onAdded, label = 'Attach receipt', small, onBusy, receiptsOnly }: { onAdded: (a: Attachment) => void; label?: string; small?: boolean; onBusy?: (busy: boolean) => void; receiptsOnly?: boolean }) {
   const { call } = useBooks()
   const toast = useToast()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const pick = async (files: FileList | null) => {
     if (!files?.length) return
+    if (files.length > 5) return toast('Choose up to five files at a time.')
     setBusy(true)
+    onBusy?.(true)
     try {
-      for (const f of Array.from(files).slice(0, 5)) onAdded(await uploadFile(call, f))
+      for (const f of Array.from(files)) {
+        if (receiptsOnly && !f.type.startsWith('image/') && f.type !== 'application/pdf') throw new Error('Choose a receipt photo or PDF.')
+        onAdded(await uploadFile(call, f))
+      }
     } catch (e) {
       toast((e as Error).message)
     } finally {
       setBusy(false)
+      onBusy?.(false)
       if (input.current) input.current.value = ''
     }
   }
   return (
     <>
       <Button type="button" size={small ? 'sm' : undefined} variant="secondary" icon="clip" disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Uploading…' : label}</Button>
-      <input ref={input} type="file" accept={ACCEPT_FILES} multiple hidden onChange={(e) => void pick(e.target.files)} />
+      <input ref={input} type="file" accept={receiptsOnly ? 'image/*,application/pdf' : ACCEPT_FILES} multiple hidden onChange={(e) => void pick(e.target.files)} />
     </>
   )
 }
@@ -51,19 +57,29 @@ function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (f: At
 }
 
 /** In a form, before the payment is saved: files are uploaded now and linked when the form is saved. */
-export function AttachField({ value, onChange, label = 'Money receipt or document', hint = 'optional: photo or PDF', button }: { value: Attachment[]; onChange: (v: Attachment[]) => void; label?: string; hint?: string; button?: string }) {
+export function AttachField({ value, onChange, label = 'Money receipt or document', hint = 'optional: photo or PDF', button, onBusy, receiptsOnly }: { value: Attachment[]; onChange: (v: Attachment[]) => void; label?: string; hint?: string; button?: string; onBusy?: (busy: boolean) => void; receiptsOnly?: boolean }) {
+  const [uploading, setUploading] = useState(false)
+  const latest = useRef(value)
+  useEffect(() => { latest.current = value }, [value])
   const { call } = useBooks()
   const confirm = useConfirm()
   const remove = async (f: Attachment) => {
     if (!(await confirm({ title: `Delete ${f.name}?`, message: 'The file is taken off this form and deleted.', confirmLabel: 'Delete', destructive: true }))) return
-    onChange(value.filter((x) => x.id !== f.id))
+    latest.current = latest.current.filter((x) => x.id !== f.id)
+    onChange(latest.current)
     void call('DELETE', 'files?id=' + f.id).catch(() => undefined)
   }
   return (
     <div className="attach-field wide-note">
       <span className="field-label">{label} <small className="t-muted">({hint})</small></span>
-      <FileChips files={value} onRemove={(f) => void remove(f)} />
-      <PickButton small label={button} onAdded={(a) => onChange([...value, a])} />
+      <FileChips files={value} onRemove={uploading ? undefined : (f) => void remove(f)} />
+      <PickButton small label={button} receiptsOnly={receiptsOnly} onBusy={(busy) => {
+        setUploading(busy)
+        onBusy?.(busy)
+      }} onAdded={(a) => {
+        latest.current = [...latest.current, a]
+        onChange(latest.current)
+      }} />
     </div>
   )
 }

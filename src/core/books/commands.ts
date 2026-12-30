@@ -10,6 +10,7 @@
  *
  * An action missing here is refused with a message (UNSUPPORTED) instead of being dropped.
  */
+import type { CollectionBody, DeliveryBody, HandoffBody, PlanBody, SalesReviewBody, InvoiceBody } from '../backend/api.requests'
 import type { ActionName, ActionPayload, Db } from '@shared/domain'
 
 export interface Req {
@@ -156,10 +157,10 @@ export const commands: { [K in ActionName]?: Cmd<K> } = {
   saveInvoice: (p, db) => {
     const d = p.data
     const body = {
-      dealerId: d.dealerId, date: d.date, soldById: d.soldBy || undefined, terms: d.terms, discount: d.discount, received: d.received, method: d.method,
+      invoiceNo: d.invoiceNo || null, dealerId: d.dealerId, date: d.date, soldById: d.soldBy || undefined, terms: d.terms, discount: d.discount, received: d.received, method: d.method,
       lines: d.lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price, discount: l.discount || undefined, free: l.free, returnId: l.returnId ? ref(db, 'returns', l.returnId) : undefined })), taxes: d.taxes, final: p.final, submit: p.submit || undefined, deliverNow: p.deliverNow, quoteId: p.quoteId ? ref(db, 'quotes', p.quoteId) : undefined,
       officeCosts: d.officeCosts?.length ? d.officeCosts : undefined, officeNote: d.officeNote || undefined,
-    }
+    } satisfies InvoiceBody
     // a bill not yet final (draft, waiting for approval, declined) is changed in place
     const draft = (db.invoices ?? []).find((i) => i.id === p.id && i.status !== 'final')
     return draft ? { method: 'PUT', url: `invoices/${e(ref(db, 'invoices', p.id))}`, body } : { method: 'POST', url: 'invoices', body }
@@ -169,7 +170,21 @@ export const commands: { [K in ActionName]?: Cmd<K> } = {
   declineInvoice: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.id))}/decline`, body: { reason: p.reason } }),
   saveReplacements: (p, db) => ({ method: 'PUT', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/replacements`, body: { date: p.date, lines: p.lines.map((l) => ({ productId: l.productId, qty: l.qty, returnId: l.returnId ? ref(db, 'returns', l.returnId) : undefined, date: l.date })) } }),
   removeInvoice: (id, db) => ({ method: 'DELETE', url: `invoices/${e(ref(db, 'invoices', id))}` }),
-  recordDelivery: (p, db) => ({ method: 'POST', url: 'deliveries', body: { ...omit(p, 'cancelled', 'credit', 'sample', 'date'), date: p.date, invoiceId: ref(db, 'invoices', p.invoiceId), tripId: p.tripId ? ref(db, 'trips', p.tripId) : undefined } }),
+  sendInvoiceToWarehouse: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/send-to-warehouse`, body: { siteId: ref(db, 'warehouses', p.siteId), date: p.date } satisfies HandoffBody }),
+  planSubInvoice: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/sub-invoices`, body: { date: p.date, lines: p.lines } satisfies PlanBody }),
+  reviewSubInvoice: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/sub-invoices/${e(p.id)}/review`, body: (p.decision === 'approved'
+    ? { decision: p.decision }
+    : { decision: p.decision, reason: p.reason?.trim() || '' }) satisfies SalesReviewBody }),
+  cancelSubInvoice: (p, db) => ({ method: 'DELETE', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/sub-invoices/${e(p.id)}` }),
+  recordDelivery: (p, db) => ({
+    method: 'POST', url: 'deliveries',
+    body: {
+      invoiceId: ref(db, 'invoices', p.invoiceId), date: p.date, via: p.via,
+      subInvoiceId: p.subInvoiceId, siteId: p.siteId ? ref(db, 'warehouses', p.siteId) : undefined,
+      tripId: p.tripId ? ref(db, 'trips', p.tripId) : undefined, parcelId: p.parcelId ? ref(db, 'parcels', p.parcelId) : undefined,
+      lines: p.lines.map(({ productId, qty }) => ({ productId, qty })), receivedBy: p.receivedBy, note: p.note,
+    } satisfies DeliveryBody,
+  }),
   undoDelivery: (id, db) => ({ method: 'DELETE', url: `deliveries/${e(ref(db, 'deliveries', id))}` }),
   closeRemainder: (p, db) => ({ method: 'POST', url: `invoices/${e(ref(db, 'invoices', p.invoiceId))}/close-remainder`, body: { date: p.date, credit: p.credit, note: p.note } }),
   recordReturn: (p, db) => ({ method: 'POST', url: 'returns', body: { ...omit(p, 'sample'), invoiceId: ref(db, 'invoices', p.invoiceId) } }),
@@ -179,7 +194,7 @@ export const commands: { [K in ActionName]?: Cmd<K> } = {
   },
   setQuoteStatus: (p, db) => ({ method: 'POST', url: `quotes/${e(ref(db, 'quotes', p.id))}/status`, body: omit(p, 'id') }),
   removeQuote: (id, db) => ({ method: 'DELETE', url: `quotes/${e(ref(db, 'quotes', id))}` }),
-  collect: (p, db) => ({ method: 'POST', url: 'collections', body: { dealerId: p.dealerId, invoiceId: p.invoiceId ? ref(db, 'invoices', p.invoiceId) : undefined, date: p.date, amount: p.amount, method: p.method, collectedById: p.collectedBy || undefined, attachments: p.attachments } }),
+  collect: (p, db) => ({ method: 'POST', url: 'collections', body: { ...(p.transactionRef?.trim() ? { transactionRef: p.transactionRef.trim() } : {}), dealerId: p.dealerId, invoiceId: p.invoiceId ? ref(db, 'invoices', p.invoiceId) : undefined, date: p.date, amount: p.amount, method: p.method, collectedById: p.collectedBy || undefined, attachments: p.attachments } satisfies CollectionBody }),
   loadSampleDelivery: () => ({ method: 'POST', url: 'samples/deliveries' }),
   removeSampleDelivery: () => ({ method: 'DELETE', url: 'samples/deliveries' }),
 

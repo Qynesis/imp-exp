@@ -19,8 +19,8 @@ In short:
    admin **approves** it (it becomes **final**: numbered, owed by the dealer) or **declines** it with a
    reason (**declined**: the maker can change it and send it again, or delete it). An admin's own bill
    can be made final at once.
-3. **Warehouse**: a final bill waits in Delivery. The warehouse delivers all or part; **stock moves only
-   on delivery** (`POST /deliveries` – unchanged). Undo, close-the-rest and returns are unchanged.
+3. **Warehouse**: a final bill waits for an Admin or Superadmin to choose the processing warehouse.
+   The warehouse dispatches the approved bill or approved children. **Stock moves only on delivery**. Undo, close-the-rest and returns are unchanged.
 4. **Two copies**: the **customer copy** shows the goods, prices, discount, tax, total, paid and due.
    The **office copy** shows the same plus the company's own costs of the sale (transport fare, COD
    collection charge, loading, packing, other), an office note, who made / approved it, and what is
@@ -100,7 +100,7 @@ see costs (`see.cost`) or who may approve (admins); leave them out otherwise (th
    So they reach the cashbook (by `method`, as every expense) and profit and loss.
 4. The estimate it came from → `invoiced`. `deliverNow` (counter sale) → a delivery as today.
 5. `decidedBy/At/Note` on approve; audit `invoice.approved` (or `invoice.finalized` for an admin's own).
-6. Notify: the maker gets "Bill SB-1042 approved"; the warehouse (deliveries: edit) sees it in Delivery.
+6. Notify: the maker gets "Bill SB-1042 approved"; the warehouse sees it after an admin sends it to a site.
 
 Decline: audit `invoice.declined` with the reason; the maker gets "Bill … declined: <reason>".
 Submit: audit `invoice.submitted`; every admin gets an alert "Bill waiting for approval: <dealer>, Tk …"
@@ -146,3 +146,117 @@ Submit: audit `invoice.submitted`; every admin gets an alert "Bill waiting for a
 - Shared logic (`shared/domain`, copied to exin-be with `npm run sync:shared`): `InvoiceStatus`,
   `OfficeCost`, `InvoiceApproval`, `Expense.invoiceId`, actions `saveInvoice` (`submit`),
   `approveInvoice`, `declineInvoice`, `removeInvoice`, and `finalizeInvoice` (posts the office costs).
+
+## Warehouse sub-invoices
+
+After warehouse assignment a final dealer invoice can have multiple numbered sub-invoices before the first dispatch.
+The generated API reference lists the handoff and review routes. Verify the deployed books projection for each role.
+
+| Route | Status | Contract |
+|---|---|---|
+| POST `/invoices/:id/sub-invoices` | listed in API reference | Accept date and lines of productId and qty. Allocate a permanent child number and submit it as pending for individual review. |
+| POST `/invoices/:id/sub-invoices/:number/review` | listed in API reference | Accept decision approved or declined. Decline requires a trimmed reason of 3–500 characters. |
+| DELETE `/invoices/:id/sub-invoices/:number` | listed in API reference | Cancel an undispatched child and release its allocation. |
+| POST `/deliveries` | listed in API reference | Accept optional subInvoiceId (child number) and dispatch its exact lines once. |
+
+Use the parent UUID in route paths and the invoice number in books. Return
+`subInvoices: [{ id, invoiceId, date, status, decidedByName?, decidedOn?, decisionNote?, lines: [{ productId, qty }] }]` in GET /books,
+including dispatched children. Return subInvoiceId on linked deliveries. Display
+parent number/child number. Legacy deliveries fall back to parent number/delivery number.
+Filter reads by company and parent access. Allow planning and cancellation with sales
+or delivery edit rights and require delivery edit rights for dispatch. Bump books version
+and audit each write. Honor idempotency keys on retries.
+
+Lock the parent in each transaction. Require a final warehouse invoice, distinct products
+and positive quantities within ordered less delivered, closed and pending units per product.
+Planning moves no stock and adds no reservation beyond the parent's existing hold.
+Reject ordinary delivery and close-remainder while any child is pending. Check all
+dispatch paths including courier and trips. Reject invoice line changes that invalidate allocations.
+Dispatch requires an approved child, verifies stock and links one delivery atomically.
+Undo restores the approved child to the dispatch queue without changing its number.
+
+### Individual review
+
+Plan all sub-invoices before the first dispatch. The API refuses further planning after an active delivery. Send for approval creates one child under the selected final parent and puts it in
+the Sell approval queue. Superadmins and admins explicitly granted `subInvoices.approve`
+can decide each pending child independently. Review never approves siblings or changes
+the parent sale. Authorize against current server grants on every request. Return 403
+for missing authority and 409 for stale decisions. Lock the parent and child together.
+Derive the actor and timestamp from the signed-in session and server clock. Keep
+submission, review, reason, cancellation and dispatch events in the audit log.
+Unreviewed and declined children cannot dispatch. An undispatched child holds its
+units until cancelled, even after decline. Replace an incorrect child by cancelling
+and submitting a new one. A linked active delivery determines dispatched status.
+Returns remain separate credits. Never reuse cancelled numbers.
+
+Example: create SI-1 for 4 soaps and SI-2 for 6 soaps and 5 towels against an order
+of 10 soaps and 5 towels. Approve each separately and dispatch SI-2 first. Only 4 soaps remain for SI-1.
+Printing uses gross parent rates before discounts and tax. Mixed rates for the same
+product omit the shipment total. Office costs stay private. The parent owns all
+payments, taxes, discounts and receivables.
+
+### Payments after dispatch
+
+Both the parent and every dispatched sub-invoice offer Record payment while the
+parent has an outstanding balance. Pending children have no payment action.
+Use the existing POST /collections with the parent invoice UUID and its dealer.
+The child is an entry point to the same debt. A payment from either screen reduces
+that debt once. No child receivable is created. Allow partial payments after the
+last delivery. Keep the invoice in sales history and show Paid at zero. Reopen
+payment if a collection is reversed. Print applied credits separately from cash.
+
+For invoice-specific payments verify sell or cashbook edit rights, dealer ownership,
+positive currency amount and the latest outstanding amount in the transaction.
+Reject an excess or duplicate payment instead of applying it to another invoice.
+
+## Warehouse handoff after parent approval
+
+| Route | Status | Contract |
+|---|---|---|
+| POST `/invoices/:id/send-to-warehouse` | listed in API reference | Admin or Superadmin. Body includes siteId and date. Return the warehouse assignment. |
+
+1. Finalizing a warehouse sale books the dealer balance and reserves stock once.
+   Emit an explicit null warehouseId until assignment. Show the invoice in Sales →
+   Awaiting warehouse. Keep it out of dispatch queues and loading lists.
+2. On handoff lock the parent, check status, goods remaining and active company site.
+   Reject a competing assignment. Store warehouseId, warehouseSentOn and the
+   authenticated sender. Record the audit event, bump books version and honor
+   Idempotency-Key. Do not post stock, income or another receivable.
+3. Warehouse → Dealer invoices lists assigned parents with remaining units and
+   child decisions. Children inherit the parent site. Warehouse or Delivery editors
+   process the assignment. Enforce company and any site scope on reads and writes.
+   The site dropdown is a filter, not an authorization control.
+4. An approved parent permits one full-balance dispatch when no outstanding child
+   exists. Partial dispatch requires an individually approved child. Validate the
+   selected site's stock and aggregate stock in the delivery transaction. Derive
+   Delivery.siteId from the parent, reject mismatches and debit only that site.
+   Undo restores that site's units. Enforce the same rules for trips and couriers.
+5. Counter sales handed over immediately stay outside the queue. For pre-migration
+   books the missing field preserves the existing delivery flow. Preserve active
+   plans and delivery history during migration. Never serialize a new unassigned
+   invoice by dropping the null field.
+
+### Tracking across roles
+
+The Warehouse → Dealer invoices and Delivery → Warehouse invoices tabs use the
+same role-filtered GET /books projection. Return final, assigned dealer invoices
+including completed and closed bills for sites the caller can view. Keep one
+parent per invoice with its plans and dispatches. Include dealer contact details,
+products, units and site labels needed for processing. A role with only warehouse
+view must be able to read its handoffs without needing Sell access. Keep drafts,
+unassigned sales and unrelated sites out of this projection for warehouse-only users.
+Enforce scope on the server. The site selector narrows data already authorized.
+
+Return warehouseSentById and warehouseSentOn on the parent, createdBy and date
+on submissions, decidedBy, decidedOn and decisionNote on reviews, and subInvoiceId,
+siteId, date and receivedBy on dispatches. Where the caller cannot read the user
+directory, include warehouseSentByName, createdByName and decidedByName as safe
+display names. Derive actors from authenticated sessions. The client never submits
+actor IDs to the handoff, plan or review endpoints.
+
+Sales lists each invoice once by latest dated activity. A sub-invoice submitted for
+review appears in the reviewer queue with its warehouse and submitter. Keep approved
+and declined decisions visible to the originating site. Dispatched children leave
+the open review counts but retain their decisions in the parent history. Dates
+describe business events, not a read receipt. Keep cancelled and reversed actions
+in the server audit log independently of the current books projection.

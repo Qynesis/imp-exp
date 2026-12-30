@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { byId, dealerLedger, fshort, tk } from '@shared/domain'
+import { dealerLedger, fshort, tk } from '@shared/domain'
+import { PhoneLink } from '@/components/PhoneLink'
+import { indexDealer, searchDealers } from './dealerSearch'
 import { PageHead } from '@/components/PageHead'
 import { useBooks } from '@/core/store/context'
 import { Button, Card, DataTable, useForm, useSheets, useToast, SearchBox } from '@/ui'
@@ -11,29 +13,47 @@ export default function DealersPage() {
   const { db } = useBooks()
   const sheets = useSheets()
   const [q, setQ] = useState('')
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    return db.dealers.map((d) => dealerLedger(db, d.id)).filter((l) => (l.dealer.name + ' ' + l.dealer.area).toLowerCase().includes(needle))
-  }, [db, q])
+  const index = useMemo(() => db.dealers.map(indexDealer), [db.dealers])
+  const salesNames = useMemo(() => new Map(db.employees.map((e) => [e.id, e.name])), [db.employees])
+  const rows = useMemo(() => searchDealers(index, q).map(({ dealer, approximate }) => ({
+    ...dealerLedger(db, dealer.id), approximate, salesperson: salesNames.get(dealer.salesId),
+  })), [db, index, q, salesNames])
   return (
     <>
       <PageHead title="Dealers" sub="Everyone we sell to, their payment terms and what they still owe." />
       <div className="grid-side">
-        <Card title="All dealers" action={<SearchBox value={q} onChange={setQ} placeholder="Search name or area" label="Search dealers" />}>
+        <Card title={q.trim() ? `Matching dealers (${rows.length})` : 'All dealers'} className="dealer-directory" action={<SearchBox value={q} onChange={setQ} placeholder="Name, phone or area" label="Search dealers" />}>
           <DataTable
+            key={q.trim()}
             pageSize={25}
             rows={rows}
             rowKey={(r) => r.dealer.id}
             onRow={(r) => sheets.open(DealerStatementSheet, { dealerId: r.dealer.id })}
             empty={db.dealers.length ? 'No dealer matches.' : 'No dealers yet. Add the first one with the form.'}
             columns={[
-              { label: 'Dealer', primary: true, render: (r) => (
+              { label: 'Dealer', primary: true, exportFields: [
+                { label: 'Dealer', value: (r) => r.dealer.name },
+                { label: 'Owner', value: (r) => r.dealer.owner || '' },
+                { label: 'Phone', value: (r) => r.dealer.phone || '' },
+                { label: 'Salesperson', value: (r) => r.salesperson || 'Office sale' },
+              ], render: (r) => (
                 <span className="two-line">
                   <b>{r.dealer.name}{r.dealer.sample && <span className="test-tag">sample</span>}</b>
-                  <small>{byId(db.employees, r.dealer.salesId) ? `Sales: ${byId(db.employees, r.dealer.salesId)?.name}` : 'Office sale'}</small>
+                  {r.approximate && <small className="t-warn">Close match</small>}
+                  {r.dealer.owner && r.dealer.owner !== r.dealer.name && <small>{r.dealer.owner}</small>}
+                  {r.dealer.phone && <PhoneLink phone={r.dealer.phone} label={`${r.dealer.name} ${r.dealer.phone}`} />}
+                  <small>{r.salesperson ? `Sales: ${r.salesperson}` : 'Office sale'}</small>
                 </span>
               ) },
-              { label: 'Area', render: (r) => r.dealer.area },
+              { label: 'Area', exportFields: [
+                { label: 'Area', value: (r) => r.dealer.area || '' },
+                { label: 'Address', value: (r) => r.dealer.address || '' },
+              ], render: ({ dealer }) => (
+                <span className="two-line dealer-location">
+                  {dealer.area}
+                  {dealer.address && dealer.address !== dealer.area && <small>{dealer.address}</small>}
+                </span>
+              ) },
               { label: 'Terms', render: (r) => (r.dealer.terms === 'credit' ? `Credit · ${r.dealer.days} days` : 'Cash on delivery') },
               { label: 'Credit limit', align: 'right', render: (r) => (r.dealer.terms === 'credit' ? tk(r.dealer.limit) : 'No credit') },
               { label: 'Due now', align: 'right', render: (r) => (

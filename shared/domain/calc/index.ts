@@ -27,3 +27,5 @@ export * from './tradeTerms'
 export * from './workReports'
 export * from './insights'
 export * from './ai'
+
+export * from './invoiceTracking'

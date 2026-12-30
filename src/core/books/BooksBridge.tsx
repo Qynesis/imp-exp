@@ -12,6 +12,7 @@
  * Sign-in, the session and the connection stay with `@/core/backend` (BackendProvider).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { canReviewSubInvoices } from '@shared/domain'
 import type { ActionName, ActionPayload, Db } from '@shared/domain'
 import type { HttpMethod, SessionInfo } from '@shared/api/contract'
 import { ApiError } from '@/core/api/client'
@@ -122,6 +123,8 @@ export function BooksBridge({ children }: { children: ReactNode }) {
   // every refusal act() returned, numbered, so a form can ask "was anything refused while I saved?"
   const refusals = useRef({ n: 0, last: '' })
   const act = useCallback(<K extends ActionName>(name: K, payload: ActionPayload<K>): string | null => {
+    if (name === 'sendInvoiceToWarehouse' && !(user?.isSuperadmin || user?.isAdmin)) return 'Only an admin can send an invoice to a warehouse.'
+    if (name === 'reviewSubInvoice' && !canReviewSubInvoices(user)) return 'You do not have permission to review sub-invoices.'
     const why = accessGuard.readonly ? 'Your role can only view this screen.' : sync.act(name, payload)
     if (accessGuard.readonly) sync.setNotice(why!)
     if (why) {
@@ -129,7 +132,7 @@ export function BooksBridge({ children }: { children: ReactNode }) {
       refusals.current.last = why
     }
     return why
-  }, [sync])
+  }, [sync, user])
   const saveNow = useCallback(() => sync.saveNow(), [sync])
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `tick` is how the books object's changes reach React
   const shown = useMemo(() => withLogo(sync.shown), [sync, tick])
@@ -157,6 +160,7 @@ export function BooksBridge({ children }: { children: ReactNode }) {
     billing: null,
     setBilling: () => undefined,
     sync: status,
+    syncStatus: () => sync.status,
     notice,
     clearNotice: () => sync.clearNotice(),
     act,

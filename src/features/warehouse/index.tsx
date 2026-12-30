@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { addDays, byId, expectedIn, fdate, fmonth, fmt, fullAddress, inboundLog, siteLabel, siteStock, siteSummaries, sourceDirectory, sourceStock, SOURCE_KINDS, thisMonth, tk, todayISO, type Incoming, type InboundRow, type SourceKind, type SourceRow } from '@shared/domain'
+import { pendingDeliveries, addDays, byId, expectedIn, fdate, fmonth, fmt, fullAddress, inboundLog, siteLabel, siteStock, siteSummaries, sourceDirectory, sourceStock, SOURCE_KINDS, thisMonth, tk, todayISO, type Incoming, type InboundRow, type SourceKind, type SourceRow } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { useAccess } from '@/app/useAccess'
 import { useSee } from '@/app/useSee'
@@ -8,6 +8,7 @@ import { PageHead } from '@/components/PageHead'
 import { PhoneLink } from '@/components/PhoneLink'
 import { go } from '@/core/router'
 import { accessGuard, useBooks } from '@/core/store/context'
+import { RecentInvoices } from '@/features/sales/RecentInvoices'
 import { AddFactorySheet } from '@/features/factory-orders/sheets/AddFactorySheet'
 import { FactoryDetailSheet } from '@/features/factory-orders/sheets/FactoryDetailSheet'
 import { ReceiveShipmentSheet } from '@/features/factory-orders/sheets/ReceiveShipmentSheet'
@@ -22,8 +23,8 @@ import { useReceiveAccess } from './receiveAccess'
 import { FilterDates, FilterPanel, FilterSelect } from '@/components/filters/Filters'
 import { useFilters } from '@/components/filters/filterState'
 
-type Tab = 'in' | 'log' | 'stock' | 'moves' | 'sources' | 'sites'
-const TABS: Tab[] = ['in', 'log', 'stock', 'moves', 'sources', 'sites']
+type Tab = 'in' | 'dispatch' | 'log' | 'stock' | 'moves' | 'sources' | 'sites'
+const TABS: Tab[] = ['in', 'dispatch', 'log', 'stock', 'moves', 'sources', 'sites']
 const KIND_TONE: Record<SourceKind, 'info' | 'good' | 'warn' | 'neutral' | 'muted'> = { supplier: 'info', factory: 'good', import: 'warn', return: 'neutral', workshop: 'muted' }
 
 /** #/warehouse[/in|log|sources|sites]: goods coming in from suppliers, factories and imports, where they come from, and our godowns. */
@@ -33,6 +34,7 @@ export default function WarehousePage({ params: [t] }: FeatureRouteProps) {
   const sheets = useSheets()
   const tab: Tab = TABS.includes(t as Tab) ? (t as Tab) : 'in'
   const incoming = expectedIn(db)
+  const dispatch = pendingDeliveries(db).filter(({ inv }) => !!inv.warehouseId)
   const log = inboundLog(db)
   const sources = sourceDirectory(db)
   const month = thisMonth()
@@ -65,8 +67,9 @@ export default function WarehousePage({ params: [t] }: FeatureRouteProps) {
         </div>
       )}
       <Segmented<Tab> label="Warehouse section" value={tab} onChange={(x) => go('warehouse/' + x)}
-          options={[{ value: 'in', label: `To receive (${incoming.length})` }, { value: 'log', label: 'Received' }, { value: 'stock', label: 'Stock by warehouse' }, { value: 'moves', label: 'Moves' }, { value: 'sources', label: 'Sources' }, { value: 'sites', label: 'Warehouses' }]} />
+          options={[{ value: 'in', label: `To receive (${incoming.length})` }, { value: 'dispatch', label: `Dealer invoices (${dispatch.length} open)` }, { value: 'log', label: 'Received' }, { value: 'stock', label: 'Stock by warehouse' }, { value: 'moves', label: 'Moves' }, { value: 'sources', label: 'Sources' }, { value: 'sites', label: 'Warehouses' }]} />
       {tab === 'in' && <ToReceive rows={incoming} />}
+      {tab === 'dispatch' && <RecentInvoices warehouse />}
       {tab === 'log' && <ReceivedLog rows={log} />}
       {tab === 'stock' && <StockBySite />}
       {tab === 'moves' && <Moves />}

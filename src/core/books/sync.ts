@@ -22,7 +22,7 @@
  *                       server's books and sent with their ORIGINAL keys – a change that did reach the
  *                       server before the reload is answered from its key, never saved twice.
  */
-import { applyAction, type ActionName, type Db } from '@shared/domain'
+import { applyAction, isDb, type ActionName, type Db } from '@shared/domain'
 import { command, type Req } from './commands'
 
 export type BooksAnswer = { same: true; version: string } | { version: string; db: Db }
@@ -104,7 +104,7 @@ export function remap<T>(value: T, ids: ReadonlyMap<string, string>): T {
   const walk = (v: unknown): unknown => {
     if (typeof v === 'string') return ids.get(v) ?? v
     if (Array.isArray(v)) return v.map(walk)
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'invoiceNo' ? x : walk(x)]))
     return v
   }
   return walk(value) as T
@@ -125,6 +125,8 @@ export class BooksSync {
   private ids = new Map<string, string>()
   /** a record was made since the last download: reload before building the next change */
   private stale = false
+  private refreshNeeded = false
+  private loadSequence = 0
   private listeners = new Set<() => void>()
 
   /** changes kept from before a reload, put back after the first download */
@@ -220,9 +222,15 @@ export class BooksSync {
 
   /** Download the books when they changed (always, with force). */
   async load(force = false): Promise<void> {
+    const sequence = ++this.loadSequence
+    const version = force || this.refreshNeeded ? undefined : this.version || undefined
     try {
-      const a = await this.deps.fetchBooks(force ? undefined : this.version || undefined)
+      const a = await this.deps.fetchBooks(version)
+      if (sequence !== this.loadSequence) return
+      if (!a || typeof a.version !== 'string' || ('db' in a ? !isDb(a.db) : !version || a.same !== true))
+        throw new Error('The server returned incomplete books. Please refresh.')
       if ('db' in a) {
+        this.refreshNeeded = false
         this.version = a.version
         this.server = a.db
         this.stale = false
@@ -232,6 +240,8 @@ export class BooksSync {
       }
       this.loadError = ''
     } catch (e) {
+      if (sequence !== this.loadSequence) return
+      this.refreshNeeded = true
       if (!this.server) this.loadError = this.deps.message(e)
     }
     this.emit()
@@ -276,7 +286,7 @@ export class BooksSync {
   /** The server's id for the new row this call made, so later changes can refer to it. */
   private learn(job: Job, req: Req, answer: unknown) {
     const id = (answer as { id?: unknown } | null)?.id
-    if (req.method !== 'POST' || typeof id !== 'string' || !job.created.length) return
+    if ((req.method !== 'POST' && !(job.name === 'saveInvoice' && req.method === 'PUT')) || typeof id !== 'string' || !job.created.length) return
     const want = ROUTE_COLLECTION[req.url.split(/[/?]/)[0]]
     const row = job.created.find((c) => c.collection === want) ?? (job.created.length === 1 ? job.created[0] : undefined)
     if (row && row.id !== id) {
@@ -291,6 +301,7 @@ export class BooksSync {
     this.status = 'saving'
     this.emit()
     let why: string | null = null
+    let previous: ActionName | undefined
     while (this.queue.length) {
       const job = this.queue[0]
       if ((this.deps.now?.() ?? Date.now()) - job.at > HOLD_LIMIT_MS) {
@@ -300,7 +311,13 @@ export class BooksSync {
       if (!job.reqs) {
         // it refers to a record made a moment ago: take the server's books first, so that record is known
         if (this.stale && mentions(job.payload, this.ids)) await this.load(true)
-        const built = command(job.name, remap(job.payload, this.ids) as never, this.server ?? this.shown!)
+        let built: Req[] | string
+        try {
+          built = command(job.name, remap(job.payload, this.ids) as never, this.server ?? this.shown!)
+        } catch (error) {
+          why = this.deps.message(error) || 'This change could not be prepared. Check the form and try again.'
+          break
+        }
         if (typeof built === 'string') {
           why = built
           break
@@ -341,10 +358,16 @@ export class BooksSync {
         why = this.deps.message(e)
         break
       }
+      previous = job.name
       this.queue.shift()
       this.persist()
     }
     if (why) {
+      if (previous === 'recordDelivery' && this.queue[0]?.name === 'collect') {
+        why = `Delivery saved. Payment was refused. Record the payment separately from the invoice. ${why}`
+      } else if (previous === 'collect' && this.queue[0]?.name === 'setTripStatus') {
+        why = `Payment saved. The trip status was not updated. Check the invoice before trying again. ${why}`
+      }
       this.queue = []
       this.notice = why
       this.persist()
@@ -359,7 +382,10 @@ export class BooksSync {
       void this.run()
       return
     }
-    if (this.server) this.shown = this.server
+    // A confirmed change must not disappear or be sent again if only the follow-up read failed.
+    if (this.refreshNeeded && !why) {
+      this.notice = 'Changes saved. The latest records could not be loaded. Refreshing automatically.'
+    } else if (this.server) this.shown = this.server
     this.status = 'saved'
     this.settle(why)
     this.emit()

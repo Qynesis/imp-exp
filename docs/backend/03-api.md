@@ -257,3 +257,39 @@ export class RecordDeliveryDto {
 ```
 
 The service is shown in 04 §4.3.
+
+## Dealer sub-invoices
+
+Save one or more children before dispatch using `POST /invoices/:id/sub-invoices`.
+Each child enters review on creation. Decide it through
+`POST /invoices/:id/sub-invoices/:number/review`. Dispatch approved children independently with `POST /deliveries` and its subInvoiceId.
+See the [API and transaction rules](11-invoice-approval.md#warehouse-sub-invoices).
+
+## Dealer payment references and receipts
+
+Extend the existing POST /collections body with optional `transactionRef` (string,
+trimmed, 1–100 characters when present). Keep leading zeros. Return it with the
+collection in GET /books and collection reads. The generated CollectionBody includes transactionRef. Preserve it on refresh and restore.
+
+The invoice form locks the dealer and parent invoice. A payment may be partial.
+Send the actual amount received, method, date and optional collector. Receipt
+photos are compressed in the browser. Upload each using POST /files, then include
+the returned metadata objects in `attachments` on the collection. Check ownership,
+type, size and permissions server-side before linking files. The existing attachment
+routes can add or remove proof after saving. Keep references and images off dealer
+printouts and automatic messages. Show only the allocated amount per invoice when
+a dealer-level collection spans several bills.
+
+Verify the current balance transactionally and enforce idempotency on retries.
+Return a conflict on repeated nonblank references for a dealer and method.
+
+## Sales search and warehouse processing
+
+Recent invoices use the authorized GET /books snapshot. Match invoice number,
+status, date, dealer name, owner and phone, including formatted phone numbers.
+Combine an exact ISO invoice date with plain text or a case-insensitive regex.
+Regex runs locally in a time-limited worker. Do not transmit patterns to SQL.
+
+Add POST /invoices/:id/send-to-warehouse and return warehouseId and warehouseSentOn
+in invoice reads. Include siteId on dispatched deliveries. See the
+[handoff contract](11-invoice-approval.md#warehouse-handoff-after-parent-approval).

@@ -244,3 +244,31 @@ npx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamode
   `app.tenant_id`. Use `withTenant` with a short timeout, or a read-only transaction.
 - Large tenants: `Invoice`, `StockMove`, `AuditLog` and `MessageLog` grow fastest. They are indexed by
   `(tenantId, date)`. Consider partitioning `AuditLog` by month once it passes about 10 million rows.
+
+## Planned dealer sub-invoices
+
+Add SubInvoice with company, parent invoice FK, immutable company-unique number,
+creation date, creator and optional cancellation timestamp. Add SubInvoiceLine
+with child FK, product FK and positive decimal quantity unique per child/product pair
+(one row per product). Give Delivery a nullable unique subInvoiceId FK. Preserve
+existing deliveries with null links. Store review status (pending by default, approved or declined), reviewer FK,
+decision time and decline reason on each child. Derive awaiting dispatch from
+approved, uncancelled children without an active delivery. Backfill previously
+dispatched children as approved and send undecided plans to review. Undo must release the link. Preserve audit history and include
+children in backup and restore. See [workflow](11-invoice-approval.md#warehouse-sub-invoices).
+
+## Collection reference extension for exin-be
+
+Add nullable `Collection.transactionRef` (varchar 100). Store trimmed values with
+empty strings normalized to null. Use a partial unique index on company, dealer,
+method and lower(transactionRef) for non-null references on active payments.
+Keep references as text so leading zeros survive. Existing payments require no
+backfill. Use the existing collection attachment relation for receipt images.
+
+## Planned warehouse assignment for sales
+
+Add nullable Invoice.warehouseId referencing a warehouse in the same company,
+warehouseSentOn and warehouseSentById. Index company, warehouse and status.
+Store the dispatch site on Delivery for stock history. Restrict removal of a
+warehouse with outstanding assignments. Preserve historical sites on archived
+records. See [handoff rules](11-invoice-approval.md#warehouse-handoff-after-parent-approval).

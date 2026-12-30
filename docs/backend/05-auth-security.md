@@ -160,3 +160,13 @@ Keep it for 2 years. Platform admins see everything; a company's admins see thei
   days with `ON DELETE CASCADE`. Export their books as JSON first and keep it 30 days.
 - Personal data stored: names, phones and addresses of dealers, staff and drivers. Show it only to
   roles with view rights on that screen (Phase 3). Provide an export on request.
+
+## Planned sub-invoice review permission
+
+Extend PUT /admins/:id/grants with `subInvoices.approve`. Only a Superadmin
+can give or revoke it for an admin. Include the grant in GET /me and GET /users/:id.
+Superadmins may always review. An admin needs this specific grant even when they
+already have full screen access or records.edit. Deny other roles. Require the
+current grant at decision time, including queued requests after revocation.
+The app hides the approval queue and decision controls without this authority.
+See [individual review](11-invoice-approval.md#individual-review).

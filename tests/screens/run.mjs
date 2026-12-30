@@ -65,8 +65,12 @@ async function demoBooks() {
 let code = 0
 try {
   const { db, me, from } = process.env.EXIN_BE_ENV ? await realBooks(path.resolve(process.env.EXIN_BE_ENV)) : await demoBooks()
-  const { renderAll, renderSheets } = await vite.ssrLoadModule('/tests/screens/render.tsx')
+  const { renderAll, renderSheets, checkInvoiceVisibility } = await vite.ssrLoadModule('/tests/screens/render.tsx')
   console.log(`Drawing with ${from}`)
+  if (!process.env.EXIN_BE_ENV) {
+    await checkInvoiceVisibility(db, me)
+    console.log('Warehouse, Delivery and Superadmin invoice tracking checks passed')
+  }
   const screens = await renderAll(db, me)
   const sheets = await renderSheets(db, me)
   for (const r of screens.filter((x) => x.error)) console.log(`CRASH screen ${r.screen}: ${r.error}\n        ${r.where}`)

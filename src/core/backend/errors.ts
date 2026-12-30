@@ -97,6 +97,8 @@ const FIELD_LABEL: Record<string, string> = {
   qty: 'Quantity', rate: 'Rate', price: 'Price', amount: 'Amount', advance: 'Advance', method: 'Paid by',
   date: 'Date', placed: 'Order date', expected: 'Expected date', given: 'Quantity handed over', name: 'Name',
   phone: 'Phone', email: 'Email', password: 'Password', reason: 'Reason', note: 'Note', head: 'Head',
+  invoiceNo: 'Invoice number', subInvoiceId: 'Sub-invoice', transactionRef: 'Transaction ID or receipt number',
+  attachments: 'Receipts', collectedById: 'Collected by', soldById: 'Sold by', decision: 'Approval decision',
   materials: 'Raw materials', lines: 'Items', estimateId: 'Estimate', roleId: 'Role', unit: 'Unit',
 }
 /** "materials.0.given" → "Raw materials, line 1: Quantity handed over" */
@@ -132,17 +134,20 @@ export function normalizeError(e: FetchBaseQueryError, requestId?: string): ApiQ
   if (e.status === 'CUSTOM_ERROR') return { status: 0, kind: 'network', message: e.error, requestId }
   const body = e.data
   if (isBody(body) && body.error.trim()) {
+    const issues = validIssues(body.issues)
+    const fields = fieldsOf(body)
+    const detail = detailOf(body)
     return {
       status: e.status,
       kind: 'http',
-      message: body.code === 'VALIDATION_FAILED' ? readable(body.error, validIssues(body.issues)) : body.error,
-      requestId: body.requestId ?? requestId,
-      issues: validIssues(body.issues),
+      message: body.code === 'VALIDATION_FAILED' ? readable(body.error, issues) : body.error,
+      requestId: typeof body.requestId === 'string' && body.requestId.trim() ? body.requestId : requestId,
+      issues,
       ...(typeof body.code === 'string' ? { code: body.code } : {}),
       ...(body.retryable === true ? { retryable: true } : {}),
-      ...(fieldsOf(body) ? { fields: fieldsOf(body) } : {}),
+      ...(fields ? { fields } : {}),
       ...(typeof body.constraint === 'string' ? { constraint: body.constraint } : {}),
-      ...(detailOf(body) ? { detail: detailOf(body) } : {}),
+      ...(detail ? { detail } : {}),
     }
   }
   return { status: e.status, kind: 'http', message: statusMessage(e.status), requestId }

@@ -15,6 +15,8 @@ export interface StoreValue {
   /** Take a fresh subscription status from the server (after paying). */
   setBilling(b: BillingSummary): void
   sync: SyncState
+  /** Live status after awaiting saveNow, including a connection lost during the request. */
+  syncStatus?(): SyncState
   /** A message for the person, shown once as a toast. */
   notice: string
   clearNotice(): void

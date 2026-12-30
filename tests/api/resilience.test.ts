@@ -4,6 +4,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tests poke at untyped results on purpose */
 import assert from 'node:assert/strict'
+import { healthApi } from '../../src/core/backend/endpoints/health.api'
 import { api } from '../../src/core/backend/api'
 import { API_URL } from '../../src/core/backend/config'
 import { fieldErrors, fieldLabel, isCode, normalizeError } from '../../src/core/backend/errors'
@@ -279,8 +280,43 @@ export async function run(mock: Mock): Promise<number> {
     assert.equal(store.getState().connection.server, 'ok')
   })
 
+  await test('health diagnostics use the two documented GET routes', async () => {
+    const live = { status: 'ok', pid: 10, uptime: 42 }
+    const ready = { status: 'ok', details: { database: { status: 'up' } } }
+    mock.plan((hit) => ({ status: 200, body: hit.url.endsWith('/health/live') ? live : ready }))
+    const options = { subscribe: false, forceRefetch: true }
+    assert.deepEqual(await store.dispatch(healthApi.endpoints.healthLive.initiate(undefined, options)).unwrap(), live)
+    assert.deepEqual(await store.dispatch(healthApi.endpoints.healthReady.initiate(undefined, options)).unwrap(), ready)
+    assert.deepEqual(mock.hits.slice(-2).map(h => h.method + ' ' + h.url), ['GET /api/v1/health/live', 'GET /api/v1/health/ready'])
+  })
+
   // the books bridge's queue (src/core/books/sync.ts) against a fake server
   await runSync()
+
+  await test('sales request fields and nested API validation messages stay linked to the correct invoice', () => {
+    const db = { invoices: [{ id: 'INV-42', uuid: 'invoice-uuid' }], warehouses: [{ id: 'east', uuid: 'site-uuid' }] } as any
+    const send = (name: string, args: object) => (COMMANDS as any)[name]({ invoiceId: 'INV-42', ...args }, db)
+    const handoff = send('sendInvoiceToWarehouse', { siteId: 'east', date: '2026-12-01', warehouseSentById: 'local-user' })
+    assert.equal(handoff.url, 'invoices/invoice-uuid/send-to-warehouse')
+    assert.deepEqual(handoff.body, { siteId: 'site-uuid', date: '2026-12-01' })
+    const review = send('reviewSubInvoice', { id: 'SI-2', decision: 'declined', reason: ' Check quantity ', decidedBy: 'local-user' })
+    assert.equal(review.url, 'invoices/invoice-uuid/sub-invoices/SI-2/review')
+    assert.deepEqual(review.body, { decision: 'declined', reason: 'Check quantity' })
+    const delivery = send('recordDelivery', { siteId: 'east', subInvoiceId: 'SI-2', lines: [{ productId: 'p', qty: 1 }], sample: true })
+    assert.equal(delivery.body.siteId, 'site-uuid')
+    assert.equal(delivery.body.invoiceId, 'invoice-uuid')
+    assert.equal(delivery.body.subInvoiceId, 'SI-2')
+    assert.equal('sample' in delivery.body, false)
+    const payment = send('collect', { transactionRef: ' 00042 ', attachments: [{ id: 'photo' }] })
+    assert.equal(payment.body.transactionRef, '00042')
+    assert.equal(payment.body.attachments[0].id, 'photo')
+    const err = normalizeError({ status: 400, data: { error: 'lines.1.qty: Too many units', code: 'VALIDATION_FAILED',
+      issues: [{ path: 'lines.1.qty', message: 'Too many units' }], requestId: 123 } }, 'fallback-id')
+    assert.equal(err.message, 'Items, line 2: Quantity: Too many units')
+    assert.equal(fieldErrors(err)['lines.1.qty'], 'Too many units')
+    assert.equal(err.requestId, 'fallback-id')
+    assert.equal(fieldLabel('transactionRef'), 'Transaction ID or receipt number')
+  })
 
   await test('a validation error names the field as the form does', () => {
     const err = normalizeError({ status: 400, data: { error: 'type: Choose one of: material_supplied, direct', code: 'VALIDATION_FAILED', field: 'type', issues: [{ path: 'type', message: 'Choose one of: material_supplied, direct' }] } })
