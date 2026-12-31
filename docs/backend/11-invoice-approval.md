@@ -71,7 +71,7 @@ see costs (`see.cost`) or who may approve (admins); leave them out otherwise (th
 | Method & path | Status | Who | Body → answer |
 |---|---|---|---|
 | POST `/invoices` | change | sell: edit | `InvoiceBody` + `officeCosts?`, `officeNote?`, `submit?`. `final: true` from someone who may not approve → **403** "Only an admin can make a bill final. Send it for approval." `submit: true` → status `pending`, `submittedBy` = the caller |
-| PUT `/invoices/:id` | change | sell: edit | the same body; allowed while `draft`, `pending` or `declined` (409 on `final`). Saving a `pending` bill without `submit` puts it back to `draft`; with `submit` it stays/becomes `pending` (a declined bill sent again) |
+| PUT `/invoices/:id` | change | records.edit | the same body; allowed while `draft`, `pending` or `declined` (409 on `final`). Saving a `pending` bill without `submit` puts it back to `draft`; with `submit` it stays/becomes `pending` (a declined bill sent again) |
 | POST `/invoices/:id/approve` | built | **admin** (Superadmin or Admin) | `{ date, note? }` → the final bill. Only from `pending` (409 otherwise) |
 | POST `/invoices/:id/decline` | built | **admin** | `{ reason (3–500) }` → the bill, status `declined`. Only from `pending` |
 | DELETE `/invoices/:id` | change | sell: edit (draft, pending, declined – the maker or an admin); final: `records.delete` + `?reason=` (see 09 "corrections") | → `{ ok }` |

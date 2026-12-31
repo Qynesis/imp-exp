@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSession } from '@/core/backend'
-import { nextInvoiceNumber, invoiceNumberError, actorName, awaitingWarehouse, canReviewSubInvoices, addDays, availableQty, isAdmin, invTaxLines, invSubtotal, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invTotal, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type InvoiceLine, type OfficeCost, type OfficeCostKind, type SalesQuote, FREE_LINE, salesCostHeads, officeCostHead, officeCostWhat, OFFICE_COST_HEAD } from '@shared/domain'
+import { nextInvoiceNumber, invoiceNumberError, actorName, awaitingWarehouse, canReviewSubInvoices, addDays, availableQty, invTaxLines, invSubtotal, moneySymbol, taxSettings, byId, dealerLedger, fdate, fmt, invTotal, num, reservedQty, tk, todayISO, type Db, type DealerTerms, type Invoice, type InvoiceData, type InvoiceLine, type OfficeCost, type OfficeCostKind, type SalesQuote, FREE_LINE, salesCostHeads, officeCostHead, officeCostWhat, OFFICE_COST_HEAD } from '@shared/domain'
 import type { FeatureRouteProps } from '@/app/features'
 import { PageHead } from '@/components/PageHead'
 import { ScanBox } from '@/components/barcode/ScanBox'
@@ -116,9 +116,10 @@ const fromQuote = (db: Db, q: SalesQuote): Draft => ({
  * Admins make bills final ("Approve and print"); everyone else sends them for approval.
  */
 export default function SellPage({ params }: FeatureRouteProps) {
-  const { db, act, session, saveNow, savedId, syncStatus } = useBooks()
+  const { db, act, saveNow, savedId, syncStatus } = useBooks()
   const [saving, setSaving] = useState(false)
-  const approver = isAdmin(db, session.userId)
+  const { records, isAdmin, isSuperadmin } = useSession()
+  const approver = isAdmin || isSuperadmin
   const sheets = useSheets()
   const toast = useToast()
   const confirm = useConfirm()
@@ -285,6 +286,10 @@ export default function SellPage({ params }: FeatureRouteProps) {
     setF(blank(db, f.dealerId))
     if (params[0] === 'edit') go('sell')
 
+  }
+
+  if ((f.draftId || params[0] === 'edit') && !records.edit) {
+    return <PageHead title="Invoice editing restricted" sub="You need permission to edit saved records to change or resubmit this bill." actions={<Button onClick={() => { setF(blank(db)); go('sell') }}>Back to sales</Button>} />
   }
 
   return (
@@ -581,14 +586,14 @@ function ApprovalQueue() {
   )
 }
 
-/** Everyone else: their declined bills, with the reason, to change and send again. */
+/** Everyone else: their declined bills, with the reason. */
 function SentBack() {
   const { db } = useBooks()
   const sheets = useSheets()
   const rows = db.invoices.filter((i) => i.status === 'declined' || i.status === 'pending')
   if (!rows.length) return null
   return (
-    <Card icon="send" title="Bills sent for approval" sub="Waiting for an admin, or sent back with a reason. Open one to change it, send it again or delete it.">
+    <Card icon="send" title="Bills sent for approval" sub="Waiting for an admin, or sent back with a reason. Open a bill to see its details.">
       <DataTable rows={rows} rowKey={(r) => r.id} onRow={(r) => sheets.open(ViewInvoiceSheet, { invoiceId: r.id })} columns={[
         { label: 'Dealer', primary: true, render: (r) => <span className="two-line"><b>{byId(db.dealers, r.dealerId)?.name}</b><small>{fdate(r.date)}</small></span> },
         { label: 'Total', align: 'right', render: (r) => tk(invTotal(r)) },

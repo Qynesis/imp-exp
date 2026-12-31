@@ -1,3 +1,4 @@
+import { useSession } from '@/core/backend'
 import { useState } from 'react'
 import { availableQty, byId, fdate, fmt, invoiceDelivery, num, todayISO } from '@shared/domain'
 import { useBooks } from '@/core/store/context'
@@ -17,6 +18,7 @@ interface Row {
  */
 export const ReplacementsSheet: SheetComponent<{ invoiceId: string }> = ({ invoiceId }) => {
   const { db, act, saveNow } = useBooks()
+  const { records } = useSession()
   const toast = useToast()
   const { close } = useSheetItem()
   const inv = byId(db.invoices, invoiceId)
@@ -37,6 +39,7 @@ export const ReplacementsSheet: SheetComponent<{ invoiceId: string }> = ({ invoi
     setRow(i, first && !rows[i].qty ? { returnId: id, productId: first.productId, qty: String(first.qty) } : { returnId: id })
   }
   const save = async () => {
+    if (!records.edit || inv.status !== 'final') return setErr('You need permission to edit saved records on an approved invoice.')
     setErr('')
     for (const r of rows) {
       if (!byId(db.products, r.productId)) return setErr('Choose the product for each replacement, or remove the row.')

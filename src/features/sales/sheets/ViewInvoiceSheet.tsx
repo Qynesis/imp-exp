@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSession } from '@/core/backend'
-import { shipmentHistory, siteLabel, canReviewSubInvoices, dealerLedger, levelFor, tk, pendingSubInvoices, availableQty, byId, fdate, fmt, invoiceDelivery, isAdmin, todayISO, TRIP_STATUS, trips, type Db, type Invoice } from '@shared/domain'
+import { shipmentHistory, siteLabel, canReviewSubInvoices, dealerLedger, levelFor, tk, pendingSubInvoices, availableQty, byId, fdate, fmt, invoiceDelivery, todayISO, TRIP_STATUS, trips, type Db, type Invoice } from '@shared/domain'
 import { go } from '@/core/router'
 import { accessGuard, useBooks } from '@/core/store/context'
 import { ClipButton, FileList } from '@/components/attachments/Attachments'
@@ -28,7 +28,7 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
   const print = usePrint()
   const confirm = useConfirm()
   const [copy, setCopy] = useState<InvoiceCopy>('customer')
-  const { user, isSuperadmin, isAdmin: admin } = useSession()
+  const { records, user, isSuperadmin, isAdmin: admin } = useSession()
   const reviewer = canReviewSubInvoices(user)
   const courier = useCourier()
   const [siteId, setSiteId] = useState('')
@@ -61,7 +61,7 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
   const shipments = (db.deliveries || []).filter((x) => x.invoiceId === inv.id && !x.cancelled)
   const pending = pendingSubInvoices(db, inv.id)
   const createSubInvoice = () => sheets.open(PlanSubInvoiceSheet, { invoiceId: inv.id })
-  const approver = isAdmin(db, session.userId)
+  const approver = admin || isSuperadmin
   /** run an action and wait for the server's answer; a refusal stays in the sheet */
   const run = async (what: string, name: Parameters<typeof act>[0], payload: unknown, done: string, closeAfter: boolean) => {
     setErr('')
@@ -133,7 +133,7 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
           <Button variant="secondary" icon="print" onClick={() => print(<InvoiceDoc db={db} inv={inv} copy="customer" />)}>Customer copy</Button>
           {!warehouseOnly && <Button variant="secondary" icon="print" onClick={() => print(<InvoiceDoc db={db} inv={inv} copy="office" />)}>Office copy</Button>}
           {!warehouseOnly && <Button variant="secondary" icon="print" onClick={() => print(<InvoiceCopies db={db} inv={inv} />)}>Print both</Button>}
-          {!final && canEdit && <Button variant="secondary" icon="edit" disabled={!!busy} onClick={edit}>Edit</Button>}
+          {!final && records.edit && <Button variant="secondary" icon="edit" disabled={!!busy} onClick={edit}>Edit</Button>}
           {!final && canEdit && <Button variant="danger" icon="trash" loading={busy === 'remove'} disabled={!!busy} onClick={() => void remove()}>Delete</Button>}
           {inv.status === 'pending' && approver && !declining && <Button variant="secondary" icon="close" disabled={!!busy} onClick={() => setDeclining(true)}>Decline</Button>}
           {inv.status === 'pending' && approver && <Button icon="check" loading={busy === 'approve'} disabled={!!busy} onClick={() => void approve()}>{busy === 'approve' ? 'Approving…' : 'Approve'}</Button>}
@@ -184,7 +184,7 @@ export const ViewInvoiceSheet: SheetComponent<{ invoiceId: string }> = ({ invoic
             <Pill tone={dl.status === 'delivered' ? 'good' : dl.status === 'partial' ? 'info' : 'warn'}>{dl.status === 'delivered' ? 'Delivered in full' : dl.status === 'partial' ? 'Part delivered' : 'Waiting for delivery'}</Pill>
             {canProcess && !pending.length && dl.remainingUnits > 0 && <button type="button" className="link" onClick={() => sheets.open(CloseRestSheet, { invoiceId: inv.id })}>Close the rest</button>}
             {canEdit && dl.lines.some((l) => l.returnable > 0) && <button type="button" className="link" onClick={() => sheets.open(ReturnSheet, { invoiceId: inv.id })}>Record a return</button>}
-            {canEdit && !inv.sample && <button type="button" className="link" onClick={() => sheets.open(ReplacementsSheet, { invoiceId: inv.id })}>{inv.lines.some((l) => l.free === 'replacement') ? 'Edit replacements' : 'Give a replacement'}</button>}
+            {final && records.edit && !inv.sample && <button type="button" className="link" onClick={() => sheets.open(ReplacementsSheet, { invoiceId: inv.id })}>{inv.lines.some((l) => l.free === 'replacement') ? 'Edit replacements' : 'Give a replacement'}</button>}
           </div>
           <div className="rows flush">
             {dl.lines.map((l) => (
